@@ -41,7 +41,7 @@ const ResumeSchema = new Schema<IResume>(
     encryptedPath: { type: String, required: true },
     iv: { type: String, required: true },
     authTag: { type: String, required: true },
-    sha256Hash: { type: String, required: true },
+    sha256Hash: { type: String, required: true, index: true },
     fileSize: { type: Number, required: true },
     mimeType: { type: String, default: 'application/pdf' },
     extractedText: { type: String, default: '' },
@@ -54,4 +54,8 @@ const ResumeSchema = new Schema<IResume>(
   { timestamps: true }
 );
 
-export const Resume = mongoose.models.Resume || mongoose.model<IResume>('Resume', ResumeSchema);
+ResumeSchema.index({ status: 1, isSharedWithHr: 1, atsScore: -1, updatedAt: -1 });
+
+export const Resume: mongoose.Model<IResume> =
+  (mongoose.models.Resume as mongoose.Model<IResume> | undefined) ||
+  mongoose.model<IResume>('Resume', ResumeSchema);

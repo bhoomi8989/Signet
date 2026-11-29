@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ConfirmModal } from '../../components/ConfirmModal.tsx';
@@ -7,7 +7,7 @@ import { EmptyState } from '../../components/EmptyState.tsx';
 import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { api } from '../../services/api.ts';
 import { HRMemberItem, HRVerificationStatus } from '../../types/index.ts';
-import { formatDate } from '../../utils/format.ts';
+import { formatDate, getErrorMessage } from '../../utils/format.ts';
 
 export function CompanyHRTeamPage() {
   const [members, setMembers] = useState<HRMemberItem[]>([]);
@@ -23,8 +23,8 @@ export function CompanyHRTeamPage() {
         filterStatus === 'all' ? undefined : filterStatus
       );
       setMembers(res.users || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load HR team roster');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load HR team roster'));
     } finally {
       setLoading(false);
     }
@@ -45,8 +45,8 @@ export function CompanyHRTeamPage() {
       );
       setRejectTarget(null);
       await loadMembers();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update HR status');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update HR status'));
     } finally {
       setBusyId(null);
     }

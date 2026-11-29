@@ -1,13 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
 import { Request, Response } from 'express';
 import { env } from '../config/env.ts';
+import { AppError } from '../utils/AppError.ts';
+import { asyncHandler } from '../utils/asyncHandler.ts';
 import { logger } from '../utils/logger.ts';
-
-interface HistoryMessage {
-  role?: string;
-  content?: string;
-  text?: string;
-}
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -114,15 +110,11 @@ function getFallbackReply(role: string, query: string): string {
   return "Welcome, Administrator. I can assist with fraud investigation case reviews, evidence-gated blacklist sanctions, appeal adjudications, and cryptographic ledger/audit integrity audits.";
 }
 
-export async function handleChat(req: Request, res: Response) {
+export const handleChat = asyncHandler(async (req: Request, res: Response) => {
   const { message, history } = req.body || {};
 
   if (!message || typeof message !== 'string' || !message.trim()) {
-    return res.status(400).json({
-      success: false,
-      code: 'INVALID_MESSAGE',
-      message: 'A message string is required.',
-    });
+    throw new AppError('A message string is required.', 400, 'INVALID_MESSAGE');
   }
 
   const userRole = req.user?.role || 'candidate';
@@ -181,4 +173,4 @@ export async function handleChat(req: Request, res: Response) {
       isFallback: true,
     });
   }
-}
+});

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { Company, ICompany } from '../models/Company.ts';
 import { ConsentGrant } from '../models/ConsentGrant.ts';
@@ -7,7 +8,9 @@ import { LedgerBlock } from '../models/LedgerBlock.ts';
 import { Notification } from '../models/Notification.ts';
 import { IOffer, Offer } from '../models/Offer.ts';
 import { User } from '../models/User.ts';
+import { clearAnalyticsCache } from '../services/analyticsCache.ts';
 import { logAudit } from '../services/auditService.ts';
+import { evaluateHrOfferAccess, getActiveGrant } from '../services/consentService.ts';
 import {
   computeSha256,
   readEncryptedDocument,
@@ -28,6 +31,7 @@ import {
 } from '../services/verificationService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 export const createOfferSchema = z.object({
   candidateEmail: z.string().email().toLowerCase(),
@@ -62,6 +66,13 @@ async function findOfferByIdentifier(idOrCode: string) {
     : Offer.findOne({ offerId: idOrCode.toUpperCase() });
 }
 
+async function findOfferByIdentifierLean(idOrCode: string) {
+  const isObjectId = /^[0-9a-fA-F]{24}$/.test(idOrCode);
+  return isObjectId
+    ? Offer.findById(idOrCode).lean()
+    : Offer.findOne({ offerId: idOrCode.toUpperCase() }).lean();
+}
+
 function maskOfferCompensation<T extends object>(offerObj: T) {
   return {
     ...offerObj,
@@ -70,72 +81,6 @@ function maskOfferCompensation<T extends object>(offerObj: T) {
     variablePay: null,
     joiningBonus: null,
     compensationRedacted: true,
-  };
-}
-
-async function getActiveGrant(offerId: IOffer['_id'], userId: string) {
-  return ConsentGrant.findOne({
-    offerId,
-    grantedToUserId: userId,
-    status: 'active',
-    $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-  }).lean();
-}
-
-function checkConsentSettingsPermission(
-  offer: IOffer,
-  actor: NonNullable<Request['user']>
-): {
-  permitted: boolean;
-  canSeeCompany: boolean;
-  canSeeRole: boolean;
-  canSeeComp: boolean;
-  canDownloadDoc: boolean;
-} {
-  const isVerifiedHrOrAdmin =
-    actor.role === 'company_admin' ||
-    (actor.role === 'hr' && actor.hrVerificationStatus === 'approved');
-  if (!isVerifiedHrOrAdmin) {
-    return {
-      permitted: false,
-      canSeeCompany: false,
-      canSeeRole: false,
-      canSeeComp: false,
-      canDownloadDoc: false,
-    };
-  }
-  const settings = offer.consentSettings;
-  if (!settings || settings.mode === 'private') {
-    return {
-      permitted: false,
-      canSeeCompany: false,
-      canSeeRole: false,
-      canSeeComp: false,
-      canDownloadDoc: false,
-    };
-  }
-  const modeAllowed =
-    settings.mode === 'all_verified_hr' ||
-    (settings.mode === 'specific_company' &&
-      Boolean(actor.companyId) &&
-      settings.allowedCompanyIds.some((cid) => String(cid) === String(actor.companyId)));
-
-  if (!modeAllowed) {
-    return {
-      permitted: false,
-      canSeeCompany: false,
-      canSeeRole: false,
-      canSeeComp: false,
-      canDownloadDoc: false,
-    };
-  }
-
-  return {
-    permitted: settings.visibility?.existence ?? true,
-    canSeeCompany: settings.visibility?.company ?? true,
-    canSeeRole: settings.visibility?.role ?? true,
-    canSeeComp: Boolean(settings.visibility?.ctcBreakdown),
-    canDownloadDoc: Boolean(settings.visibility?.documentDownload),
   };
 }
 
@@ -180,15 +125,15 @@ export const createOffer = asyncHandler(async (req: Request, res: Response) => {
   let company: ICompany | null = null;
   if (actor.role === 'hr' || actor.role === 'company_admin') {
     if (actor.companyId) {
-      company = await Company.findById(actor.companyId);
+      company = await Company.findById(actor.companyId).lean();
     }
   }
   if (!company && data.companyId) {
-    company = await Company.findById(data.companyId);
+    company = await Company.findById(data.companyId).lean();
   }
   if (!company && data.companyName) {
     const escaped = data.companyName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    company = await Company.findOne({ name: new RegExp(`^${escaped}$`, 'i') });
+    company = await Company.findOne({ name: new RegExp(`^${escaped}$`, 'i') }).lean();
   }
 
   if (company?.isBlacklisted) {
@@ -205,7 +150,7 @@ export const createOffer = asyncHandler(async (req: Request, res: Response) => {
     throw new AppError('companyId or companyName is required', 400, 'COMPANY_REQUIRED');
   }
 
-  const candidateUser = await User.findOne({ email: data.candidateEmail.toLowerCase() });
+  const candidateUser = await User.findOne({ email: data.candidateEmail.toLowerCase() }).lean();
   if (candidateUser?.isBlacklisted) {
     throw new AppError(
       `Candidate account "${candidateUser.email}" is blacklisted and cannot receive or submit offers.`,
@@ -487,6 +432,8 @@ export const createOffer = asyncHandler(async (req: Request, res: Response) => {
     });
   }
 
+  clearAnalyticsCache();
+
   res.status(201).json({
     success: true,
     offer,
@@ -496,20 +443,30 @@ export const createOffer = asyncHandler(async (req: Request, res: Response) => {
 export const listOffers = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user!;
   const ip = extractClientIp(req);
-
-  let offers: IOffer[] = [];
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
 
   if (actor.role === 'platform_admin') {
     const filter: Record<string, unknown> = {};
     if (req.query.status) filter.status = String(req.query.status);
-    offers = await Offer.find(filter).sort({ createdAt: -1 });
+    const offers = await Offer.find(filter)
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
     return res.json({ success: true, count: offers.length, offers });
   }
 
   if (actor.role === 'candidate') {
-    offers = await Offer.find({
+    const offers = await Offer.find({
       $or: [{ candidateId: actor._id }, { candidateEmail: actor.email }],
-    }).sort({ createdAt: -1 });
+    })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean();
     return res.json({ success: true, count: offers.length, offers });
   }
 
@@ -537,14 +494,18 @@ export const listOffers = asyncHandler(async (req: Request, res: Response) => {
     return res.json({ success: true, count: 0, offers: [] });
   }
 
-  const rawOffers = await Offer.find({ $or: queryOr }).sort({ createdAt: -1 });
+  const rawOffers = await Offer.find({ $or: queryOr })
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   const results = [];
 
   for (const off of rawOffers) {
     const isSameCompany =
-      actor.companyId && off.companyId && String(actor.companyId) === String(actor.companyId);
-    if (isSameCompany && off.companyId && String(off.companyId) === String(actor.companyId)) {
-      results.push(off.toObject());
+      actor.companyId && off.companyId && String(actor.companyId) === String(off.companyId);
+    if (isSameCompany) {
+      results.push(off);
       continue;
     }
     const grant = grantMap.get(String(off._id));
@@ -563,9 +524,9 @@ export const listOffers = asyncHandler(async (req: Request, res: Response) => {
         targetId: off.offerId,
         details: 'Consented compensation fields viewed in offer listing',
       });
-      results.push(off.toObject());
+      results.push(off);
     } else {
-      results.push(maskOfferCompensation(off.toObject()));
+      results.push(maskOfferCompensation(off));
     }
   }
 
@@ -580,7 +541,7 @@ export const getOfferById = asyncHandler(async (req: Request, res: Response) => 
   const actor = req.user!;
   const ip = extractClientIp(req);
 
-  const offer = await findOfferByIdentifier(req.params.id);
+  const offer = await findOfferByIdentifierLean(req.params.id);
   if (!offer) {
     throw new AppError('Offer not found', 404, 'OFFER_NOT_FOUND');
   }
@@ -612,9 +573,9 @@ export const getOfferById = asyncHandler(async (req: Request, res: Response) => 
   }
 
   const grant = await getActiveGrant(offer._id, String(actor._id));
-  const settingsPerm = checkConsentSettingsPermission(offer, actor);
+  const access = evaluateHrOfferAccess(offer, actor, grant);
 
-  if (!grant && !settingsPerm.permitted) {
+  if (!access.permitted) {
     throw new AppError(
       'Access denied. Candidate consent is required to view this offer.',
       403,
@@ -622,11 +583,7 @@ export const getOfferById = asyncHandler(async (req: Request, res: Response) => 
     );
   }
 
-  const canSeeComp = grant
-    ? grant.scope.includes('compensation_details') || grant.scope.includes('full_profile')
-    : settingsPerm.canSeeComp;
-
-  if (canSeeComp) {
+  if (access.canSeeComp) {
     await logAudit({
       action: 'COMPENSATION_VIEWED',
       actorId: actor._id,
@@ -635,16 +592,16 @@ export const getOfferById = asyncHandler(async (req: Request, res: Response) => 
       ipAddress: ip,
       targetType: 'Offer',
       targetId: offer.offerId,
-      details: grant
+      details: access.viaGrant && grant
         ? `Viewed via ConsentGrant ${String(grant._id)}`
         : `Viewed via per-offer consent mode (${offer.consentSettings?.mode})`,
     });
     return res.json({ success: true, offer });
   }
 
-  const obj = offer.toObject();
-  if (!grant && !settingsPerm.canSeeCompany) obj.companyName = 'Withheld by candidate';
-  if (!grant && !settingsPerm.canSeeRole) obj.role = 'Withheld by candidate';
+  const obj = { ...offer };
+  if (!access.canSeeCompany) obj.companyName = 'Withheld by candidate';
+  if (!access.canSeeRole) obj.role = 'Withheld by candidate';
 
   return res.json({
     success: true,
@@ -656,7 +613,7 @@ export const downloadOfferDocument = asyncHandler(async (req: Request, res: Resp
   const actor = req.user!;
   const ip = extractClientIp(req);
 
-  const offer = await findOfferByIdentifier(req.params.id);
+  const offer = await findOfferByIdentifierLean(req.params.id);
   if (!offer) {
     throw new AppError('Offer not found', 404, 'OFFER_NOT_FOUND');
   }
@@ -679,17 +636,8 @@ export const downloadOfferDocument = asyncHandler(async (req: Request, res: Resp
   let hasDownloadConsent = false;
   if (!isOwner && !isSameCompany && !isPlatformAdmin) {
     const grant = await getActiveGrant(offer._id, String(actor._id));
-    if (
-      grant &&
-      (grant.scope.includes('document_download') || grant.scope.includes('full_profile'))
-    ) {
-      hasDownloadConsent = true;
-    } else {
-      const settingsPerm = checkConsentSettingsPermission(offer, actor);
-      if (settingsPerm.permitted && settingsPerm.canDownloadDoc) {
-        hasDownloadConsent = true;
-      }
-    }
+    const access = evaluateHrOfferAccess(offer, actor, grant);
+    hasDownloadConsent = access.permitted && access.canDownloadDoc;
   }
 
   if (!isOwner && !isSameCompany && !isPlatformAdmin && !hasDownloadConsent) {
@@ -837,6 +785,8 @@ export const updateOfferStatus = asyncHandler(async (req: Request, res: Response
     });
   }
 
+  clearAnalyticsCache();
+
   res.json({
     success: true,
     offer,
@@ -844,7 +794,7 @@ export const updateOfferStatus = asyncHandler(async (req: Request, res: Response
 });
 
 export const verifyOfferDigitalSignature = asyncHandler(async (req: Request, res: Response) => {
-  const offer = await findOfferByIdentifier(req.params.id);
+  const offer = await findOfferByIdentifierLean(req.params.id);
   if (!offer) {
     throw new AppError('Offer not found', 404, 'OFFER_NOT_FOUND');
   }

@@ -38,27 +38,27 @@ export function extractFieldsFromText(text: string): Omit<
   const offerIdMatch = normalized.match(/SG-\d{4}-[A-Z0-9]{4,10}/i);
 
   const companyMatch = normalized.match(
-    /(?:Company|Organization|Employer|From|Issued\s+by)\s*[:\-]\s*([^\n]{2,80})/i
+    /(?:Company|Organization|Employer|From|Issued\s+by)\s*[:-]\s*([^\n]{2,80})/i
   );
 
   const roleMatch = normalized.match(
-    /(?:Role|Position|Designation|Title|Job\s+Title)\s*[:\-]\s*([^\n]{2,80})/i
+    /(?:Role|Position|Designation|Title|Job\s+Title)\s*[:-]\s*([^\n]{2,80})/i
   );
 
   const ctcMatch = normalized.match(
-    /(?:Total\s+CTC|Annual\s+CTC|CTC|Total\s+Compensation|Package)\s*[:\-]?\s*(?:INR|Rs\.?|₹|\$)?\s*([\d,.]+(?:\s*(?:LPA|Lakhs?|Lac))?)/i
+    /(?:Total\s+CTC|Annual\s+CTC|CTC|Total\s+Compensation|Package)\s*[:-]?\s*(?:INR|Rs\.?|₹|\$)?\s*([\d,.]+(?:\s*(?:LPA|Lakhs?|Lac))?)/i
   );
 
   const fixedMatch = normalized.match(
-    /(?:Fixed\s+Pay|Fixed\s+Compensation|Base\s+Salary|Basic\s+Pay|Fixed)\s*[:\-]?\s*(?:INR|Rs\.?|₹|\$)?\s*([\d,.]+(?:\s*(?:LPA|Lakhs?|Lac))?)/i
+    /(?:Fixed\s+Pay|Fixed\s+Compensation|Base\s+Salary|Basic\s+Pay|Fixed)\s*[:-]?\s*(?:INR|Rs\.?|₹|\$)?\s*([\d,.]+(?:\s*(?:LPA|Lakhs?|Lac))?)/i
   );
 
   const variableMatch = normalized.match(
-    /(?:Variable\s+Pay|Performance\s+Bonus|Variable|Annual\s+Bonus)\s*[:\-]?\s*(?:INR|Rs\.?|₹|\$)?\s*([\d,.]+(?:\s*(?:LPA|Lakhs?|Lac))?)/i
+    /(?:Variable\s+Pay|Performance\s+Bonus|Variable|Annual\s+Bonus)\s*[:-]?\s*(?:INR|Rs\.?|₹|\$)?\s*([\d,.]+(?:\s*(?:LPA|Lakhs?|Lac))?)/i
   );
 
   const joiningMatch = normalized.match(
-    /(?:Joining\s+Date|Start\s+Date|Date\s+of\s+Joining|DOJ)\s*[:\-]\s*([^\n]{4,40})/i
+    /(?:Joining\s+Date|Start\s+Date|Date\s+of\s+Joining|DOJ)\s*[:-]\s*([^\n]{4,40})/i
   );
 
   return {

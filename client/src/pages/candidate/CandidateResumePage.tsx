@@ -1,41 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
-  AlertCircle,
   CheckCircle2,
-  Download,
   FileCheck,
   FileText,
-  HelpCircle,
   Lock,
   RefreshCw,
-  Search,
   Share2,
-  ShieldCheck,
   Sparkles,
   Upload,
-  User,
   XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { api } from '../../services/api.ts';
+import { ResumeCheckItem, ResumeRecord } from '../../types/index.ts';
+import { getErrorMessage } from '../../utils/format.ts';
 
 export function CandidateResumePage() {
-  const [resume, setResume] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const [resume, setResume] = useState<ResumeRecord | null>(null);
   const [uploading, setUploading] = useState(false);
   const [file, setFile] = useState<File | null>(null);
 
   const fetchResume = async () => {
-    setLoading(true);
     try {
       const res = await api.getMyResume();
       setResume(res.resume || null);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load resume details.');
-    } finally {
-      setLoading(false);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load resume details.'));
     }
   };
 
@@ -70,8 +61,8 @@ export function CandidateResumePage() {
       setResume(res.resume);
       setFile(null);
       toast.success(res.message || 'Resume evaluated successfully.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Resume upload failed.');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Resume upload failed.'));
     } finally {
       setUploading(false);
     }
@@ -80,10 +71,10 @@ export function CandidateResumePage() {
   const handleToggleConsent = async (checked: boolean) => {
     try {
       const res = await api.updateResumeConsent(checked);
-      setResume((prev: any) => (prev ? { ...prev, isSharedWithHr: res.isSharedWithHr } : prev));
+      setResume((prev) => (prev ? { ...prev, isSharedWithHr: res.isSharedWithHr } : prev));
       toast.success(res.message || 'Consent setting updated.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update sharing consent.');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to update sharing consent.'));
     }
   };
 
@@ -191,7 +182,7 @@ export function CandidateResumePage() {
                   ATS Checklist Inspection
                 </h3>
                 <div className="space-y-3">
-                  {resume.checks?.map((chk: any, idx: number) => (
+                  {resume.checks?.map((chk: ResumeCheckItem, idx: number) => (
                     <div
                       key={idx}
                       className={`p-3 rounded-lg border flex items-start gap-3 text-xs ${

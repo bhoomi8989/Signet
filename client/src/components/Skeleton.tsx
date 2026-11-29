@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function SkeletonBox({ className = '' }: { className?: string }) {
   return (
     <div

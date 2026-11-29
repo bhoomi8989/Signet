@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Award, Scale } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -18,7 +18,12 @@ import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { useTheme } from '../../context/ThemeContext.tsx';
 import { api } from '../../services/api.ts';
 import { ComparedOfferItem, OfferRecord } from '../../types/index.ts';
-import { formatCurrency, formatDate, formatExactCurrency } from '../../utils/format.ts';
+import {
+  formatCurrency,
+  formatDate,
+  formatExactCurrency,
+  getErrorMessage,
+} from '../../utils/format.ts';
 
 export function CandidateComparePage() {
   const { isDark } = useTheme();
@@ -43,8 +48,8 @@ export function CandidateComparePage() {
         bestValueOfferId: res.bestValueOfferId,
         offers: res.offers || [],
       });
-    } catch (err: any) {
-      toast.error(err?.message || 'Comparison failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Comparison failed'));
     } finally {
       setComparing(false);
     }
@@ -62,8 +67,8 @@ export function CandidateComparePage() {
           setSelectedIds(initial);
           await runCompare(initial);
         }
-      } catch (err: any) {
-        toast.error(err?.message || 'Failed to load verified offers');
+      } catch (err: unknown) {
+        toast.error(getErrorMessage(err, 'Failed to load verified offers'));
       } finally {
         setLoading(false);
       }
@@ -238,7 +243,7 @@ export function CandidateComparePage() {
                           color: isDark ? '#F5EFE0' : '#1B2A41',
                           fontSize: '12px',
                         }}
-                        formatter={(value: any) => formatExactCurrency(Number(value), 'INR')}
+                        formatter={(value) => formatExactCurrency(Number(value ?? 0), 'INR')}
                       />
                       <Legend wrapperStyle={{ fontSize: '12px' }} />
                       <Bar dataKey="Total CTC" fill="#7A1F2B" radius={[3, 3, 0, 0]} />

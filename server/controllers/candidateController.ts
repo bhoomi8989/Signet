@@ -1,10 +1,12 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { ConsentGrant } from '../models/ConsentGrant.ts';
 import { Notification } from '../models/Notification.ts';
 import { CandidateOfferStatus, Offer } from '../models/Offer.ts';
 import { User } from '../models/User.ts';
+import { clearAnalyticsCache } from '../services/analyticsCache.ts';
 import { logAudit } from '../services/auditService.ts';
 import {
   computeSha256,
@@ -13,6 +15,7 @@ import {
 } from '../services/encryptionService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 export const updateProfileSchema = z.object({
   name: z.string().min(2).max(120).optional(),
@@ -34,7 +37,7 @@ export const updateCandidateStatusSchema = z.object({
 });
 
 export const getCandidateProfile = asyncHandler(async (req: Request, res: Response) => {
-  const user = await User.findById(req.user!._id).select('-passwordHash');
+  const user = await User.findById(req.user!._id).select('-passwordHash').lean();
   res.json({ success: true, profile: user });
 });
 
@@ -123,7 +126,7 @@ export const updateCandidateProfile = asyncHandler(async (req: Request, res: Res
 export const downloadCandidateResume = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user!;
   const targetUserId = req.params.userId || String(actor._id);
-  const targetUser = await User.findById(targetUserId);
+  const targetUser = await User.findById(targetUserId).lean();
 
   if (!targetUser || !targetUser.resume?.encryptedPath) {
     throw new AppError('Resume not found', 404, 'RESUME_NOT_FOUND');
@@ -165,9 +168,18 @@ export const downloadCandidateResume = asyncHandler(async (req: Request, res: Re
 
 export const getMyOffers = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user!;
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const offers = await Offer.find({
     $or: [{ candidateId: actor._id }, { candidateEmail: actor.email }],
-  }).sort({ createdAt: -1 });
+  })
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
 
   res.json({
     success: true,
@@ -267,6 +279,8 @@ export const updateOfferCandidateStatus = asyncHandler(async (req: Request, res:
       relatedOfferId: offer._id,
     });
   }
+
+  clearAnalyticsCache();
 
   res.json({
     success: true,

@@ -1,4 +1,3 @@
-import React from 'react';
 import { motion } from 'framer-motion';
 import { Check, Clock, ShieldAlert, X } from 'lucide-react';
 import { CandidateOfferStatus, OfferStatus } from '../types/index.ts';

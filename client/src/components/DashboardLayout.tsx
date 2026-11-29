@@ -34,7 +34,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
 import { ConsentRequestItem, NotificationItem } from '../types/index.ts';
-import { formatDateTime } from '../utils/format.ts';
+import { formatDateTime, getErrorMessage } from '../utils/format.ts';
 import { ChatWidget } from './ChatWidget.tsx';
 import { SignetWaxSeal } from './SignetLogo.tsx';
 
@@ -93,6 +93,15 @@ const ADMIN_NAV: NavItem[] = [
   { to: '/fraud-reports', label: 'Report Fraud', icon: Flag },
 ];
 
+const LAYOUT_CACHE_TTL_MS = 15_000;
+let layoutFeedCache: {
+  userKey: string;
+  expiresAt: number;
+  notifications: NotificationItem[];
+  unreadCount: number;
+  consentRequests: ConsentRequestItem[];
+} | null = null;
+
 export function DashboardLayout({
   children,
   pageTitle,
@@ -117,27 +126,49 @@ export function DashboardLayout({
 
   const notifRef = useRef<HTMLDivElement | null>(null);
 
-  const fetchNotificationsAndRequests = useCallback(async () => {
-    if (!user) return;
-    try {
-      const [notifRes, reqRes] = await Promise.all([
-        api.listNotifications(),
-        user.role === 'candidate'
-          ? api.listConsentRequests()
-          : Promise.resolve({ success: true, requests: [] }),
-      ]);
-      setNotifications(notifRes.notifications || []);
-      setUnreadCount(notifRes.unreadCount || 0);
-      setConsentRequests(
-        (reqRes.requests || []).filter((r: ConsentRequestItem) => r.status === 'pending')
-      );
-    } catch {
-      // Quietly ignore polling glitches so UI stays calm
-    }
-  }, [user]);
+  const fetchNotificationsAndRequests = useCallback(
+    async (force = false) => {
+      if (!user) return;
+      const userKey = user.id || user.email;
+      const now = Date.now();
+      if (!force && layoutFeedCache && layoutFeedCache.userKey === userKey && layoutFeedCache.expiresAt > now) {
+        setNotifications(layoutFeedCache.notifications);
+        setUnreadCount(layoutFeedCache.unreadCount);
+        setConsentRequests(layoutFeedCache.consentRequests);
+        return;
+      }
+
+      try {
+        const [notifRes, reqRes] = await Promise.all([
+          api.listNotifications(),
+          user.role === 'candidate'
+            ? api.listConsentRequests()
+            : Promise.resolve({ success: true, requests: [] }),
+        ]);
+        const nextNotifications = notifRes.notifications || [];
+        const nextUnreadCount = notifRes.unreadCount || 0;
+        const nextRequests = (reqRes.requests || []).filter(
+          (r: ConsentRequestItem) => r.status === 'pending'
+        );
+        layoutFeedCache = {
+          userKey,
+          expiresAt: Date.now() + LAYOUT_CACHE_TTL_MS,
+          notifications: nextNotifications,
+          unreadCount: nextUnreadCount,
+          consentRequests: nextRequests,
+        };
+        setNotifications(nextNotifications);
+        setUnreadCount(nextUnreadCount);
+        setConsentRequests(nextRequests);
+      } catch {
+        // Quietly ignore polling glitches so UI stays calm
+      }
+    },
+    [user]
+  );
 
   useEffect(() => {
-    fetchNotificationsAndRequests();
+    fetchNotificationsAndRequests(false);
   }, [fetchNotificationsAndRequests, location.pathname]);
 
   useEffect(() => {
@@ -165,23 +196,34 @@ export function DashboardLayout({
   const handleMarkRead = async (id: string) => {
     try {
       await api.markNotificationRead(id);
-      setNotifications((prev) =>
-        prev.map((n) => (n._id === id ? { ...n, isRead: true } : n))
-      );
-      setUnreadCount((c) => Math.max(0, c - 1));
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update notification');
+      setNotifications((prev) => {
+        const updated = prev.map((n) => (n._id === id ? { ...n, isRead: true } : n));
+        if (layoutFeedCache) layoutFeedCache.notifications = updated;
+        return updated;
+      });
+      setUnreadCount((c) => {
+        const next = Math.max(0, c - 1);
+        if (layoutFeedCache) layoutFeedCache.unreadCount = next;
+        return next;
+      });
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update notification'));
     }
   };
 
   const handleMarkAllRead = async () => {
     try {
       await api.markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setNotifications((prev) => {
+        const updated = prev.map((n) => ({ ...n, isRead: true }));
+        if (layoutFeedCache) layoutFeedCache.notifications = updated;
+        return updated;
+      });
       setUnreadCount(0);
+      if (layoutFeedCache) layoutFeedCache.unreadCount = 0;
       toast.success('All notifications marked as read');
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not mark notifications read');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not mark notifications read'));
     }
   };
 
@@ -197,15 +239,16 @@ export function DashboardLayout({
           ? 'Consent granted to requesting HR'
           : 'Consent request denied'
       );
-      await fetchNotificationsAndRequests();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to respond to consent request');
+      await fetchNotificationsAndRequests(true);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to respond to consent request'));
     } finally {
       setRespondingId(null);
     }
   };
 
   const handleLogout = () => {
+    layoutFeedCache = null;
     logout();
     toast.success('Signed out of Signet');
     navigate('/');
@@ -391,7 +434,7 @@ export function DashboardLayout({
                   setNotifOpen(next);
                   if (next) {
                     setNotifLoading(true);
-                    await fetchNotificationsAndRequests();
+                    await fetchNotificationsAndRequests(true);
                     setNotifLoading(false);
                   }
                 }}

@@ -1,4 +1,4 @@
-import React from 'react';
+import { Suspense, lazy } from 'react';
 import { Toaster } from 'react-hot-toast';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
@@ -6,36 +6,108 @@ import { ProtectedRoute } from './components/ProtectedRoute.tsx';
 import { SignetWaxSeal } from './components/SignetLogo.tsx';
 import { AuthProvider } from './context/AuthContext.tsx';
 import { ThemeProvider, useTheme } from './context/ThemeContext.tsx';
-import { AdminBlacklistAppealsPage } from './pages/admin/AdminBlacklistAppealsPage.tsx';
-import { AdminDashboardPage } from './pages/admin/AdminDashboardPage.tsx';
-import { AdminDecisionsLogPage } from './pages/admin/AdminDecisionsLogPage.tsx';
-import { AdminFraudWorkflowPage } from './pages/admin/AdminFraudWorkflowPage.tsx';
-import { AdminGovernancePage } from './pages/admin/AdminGovernancePage.tsx';
-import { BlacklistAppealPage } from './pages/BlacklistAppealPage.tsx';
-import { BlacklistRegistryPage } from './pages/BlacklistRegistryPage.tsx';
-import { CandidateComparePage } from './pages/candidate/CandidateComparePage.tsx';
-import { CandidateDashboard } from './pages/candidate/CandidateDashboard.tsx';
-import { CandidateOfferDetailPage } from './pages/candidate/CandidateOfferDetailPage.tsx';
-import { CandidateOffersPage } from './pages/candidate/CandidateOffersPage.tsx';
-import { CandidateProfilePage } from './pages/candidate/CandidateProfilePage.tsx';
-import { CandidateResumePage } from './pages/candidate/CandidateResumePage.tsx';
-import { CandidateUploadOfferPage } from './pages/candidate/CandidateUploadOfferPage.tsx';
-import { CompanyAdminProfilePage } from './pages/company/CompanyAdminProfilePage.tsx';
-import { CompanyBulkIssuePage } from './pages/company/CompanyBulkIssuePage.tsx';
-import { CompanyHRTeamPage } from './pages/company/CompanyHRTeamPage.tsx';
-import { FraudReportingPage } from './pages/FraudReportingPage.tsx';
-import { HRCheckCandidatePage } from './pages/hr/HRCheckCandidatePage.tsx';
-import { HRCompanyRecordsPage } from './pages/hr/HRCompanyRecordsPage.tsx';
-import { HRDashboard } from './pages/hr/HRDashboard.tsx';
-import { HRIssueOfferPage } from './pages/hr/HRIssueOfferPage.tsx';
-import { HRResumesPage } from './pages/hr/HRResumesPage.tsx';
-import { HRVerificationQueuePage } from './pages/hr/HRVerificationQueuePage.tsx';
-import { LandingPage } from './pages/LandingPage.tsx';
-import { LedgerExplorerPage } from './pages/LedgerExplorerPage.tsx';
-import { LoginPage } from './pages/LoginPage.tsx';
-import { PublicVerifyPage } from './pages/PublicVerifyPage.tsx';
-import { RegisterPage } from './pages/RegisterPage.tsx';
-import { TransparencyDashboardPage } from './pages/TransparencyDashboardPage.tsx';
+
+const AdminBlacklistAppealsPage = lazy(() =>
+  import('./pages/admin/AdminBlacklistAppealsPage.tsx').then((m) => ({ default: m.AdminBlacklistAppealsPage }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./pages/admin/AdminDashboardPage.tsx').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AdminDecisionsLogPage = lazy(() =>
+  import('./pages/admin/AdminDecisionsLogPage.tsx').then((m) => ({ default: m.AdminDecisionsLogPage }))
+);
+const AdminFraudWorkflowPage = lazy(() =>
+  import('./pages/admin/AdminFraudWorkflowPage.tsx').then((m) => ({ default: m.AdminFraudWorkflowPage }))
+);
+const AdminGovernancePage = lazy(() =>
+  import('./pages/admin/AdminGovernancePage.tsx').then((m) => ({ default: m.AdminGovernancePage }))
+);
+const BlacklistAppealPage = lazy(() =>
+  import('./pages/BlacklistAppealPage.tsx').then((m) => ({ default: m.BlacklistAppealPage }))
+);
+const BlacklistRegistryPage = lazy(() =>
+  import('./pages/BlacklistRegistryPage.tsx').then((m) => ({ default: m.BlacklistRegistryPage }))
+);
+const CandidateComparePage = lazy(() =>
+  import('./pages/candidate/CandidateComparePage.tsx').then((m) => ({ default: m.CandidateComparePage }))
+);
+const CandidateDashboard = lazy(() =>
+  import('./pages/candidate/CandidateDashboard.tsx').then((m) => ({ default: m.CandidateDashboard }))
+);
+const CandidateOfferDetailPage = lazy(() =>
+  import('./pages/candidate/CandidateOfferDetailPage.tsx').then((m) => ({ default: m.CandidateOfferDetailPage }))
+);
+const CandidateOffersPage = lazy(() =>
+  import('./pages/candidate/CandidateOffersPage.tsx').then((m) => ({ default: m.CandidateOffersPage }))
+);
+const CandidateProfilePage = lazy(() =>
+  import('./pages/candidate/CandidateProfilePage.tsx').then((m) => ({ default: m.CandidateProfilePage }))
+);
+const CandidateResumePage = lazy(() =>
+  import('./pages/candidate/CandidateResumePage.tsx').then((m) => ({ default: m.CandidateResumePage }))
+);
+const CandidateUploadOfferPage = lazy(() =>
+  import('./pages/candidate/CandidateUploadOfferPage.tsx').then((m) => ({ default: m.CandidateUploadOfferPage }))
+);
+const CompanyAdminProfilePage = lazy(() =>
+  import('./pages/company/CompanyAdminProfilePage.tsx').then((m) => ({ default: m.CompanyAdminProfilePage }))
+);
+const CompanyBulkIssuePage = lazy(() =>
+  import('./pages/company/CompanyBulkIssuePage.tsx').then((m) => ({ default: m.CompanyBulkIssuePage }))
+);
+const CompanyHRTeamPage = lazy(() =>
+  import('./pages/company/CompanyHRTeamPage.tsx').then((m) => ({ default: m.CompanyHRTeamPage }))
+);
+const FraudReportingPage = lazy(() =>
+  import('./pages/FraudReportingPage.tsx').then((m) => ({ default: m.FraudReportingPage }))
+);
+const HRCheckCandidatePage = lazy(() =>
+  import('./pages/hr/HRCheckCandidatePage.tsx').then((m) => ({ default: m.HRCheckCandidatePage }))
+);
+const HRCompanyRecordsPage = lazy(() =>
+  import('./pages/hr/HRCompanyRecordsPage.tsx').then((m) => ({ default: m.HRCompanyRecordsPage }))
+);
+const HRDashboard = lazy(() =>
+  import('./pages/hr/HRDashboard.tsx').then((m) => ({ default: m.HRDashboard }))
+);
+const HRIssueOfferPage = lazy(() =>
+  import('./pages/hr/HRIssueOfferPage.tsx').then((m) => ({ default: m.HRIssueOfferPage }))
+);
+const HRResumesPage = lazy(() =>
+  import('./pages/hr/HRResumesPage.tsx').then((m) => ({ default: m.HRResumesPage }))
+);
+const HRVerificationQueuePage = lazy(() =>
+  import('./pages/hr/HRVerificationQueuePage.tsx').then((m) => ({ default: m.HRVerificationQueuePage }))
+);
+const LandingPage = lazy(() =>
+  import('./pages/LandingPage.tsx').then((m) => ({ default: m.LandingPage }))
+);
+const LedgerExplorerPage = lazy(() =>
+  import('./pages/LedgerExplorerPage.tsx').then((m) => ({ default: m.LedgerExplorerPage }))
+);
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage.tsx').then((m) => ({ default: m.LoginPage }))
+);
+const PublicVerifyPage = lazy(() =>
+  import('./pages/PublicVerifyPage.tsx').then((m) => ({ default: m.PublicVerifyPage }))
+);
+const RegisterPage = lazy(() =>
+  import('./pages/RegisterPage.tsx').then((m) => ({ default: m.RegisterPage }))
+);
+const TransparencyDashboardPage = lazy(() =>
+  import('./pages/TransparencyDashboardPage.tsx').then((m) => ({ default: m.TransparencyDashboardPage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen parchment-surface flex flex-col items-center justify-center p-6 gap-3 text-[#1B2A41] dark:text-[#F5EFE0]">
+      <SignetWaxSeal size={44} />
+      <p className="font-stamp text-xs uppercase tracking-[0.2em] text-[#8E6C27] dark:text-[#D4AF63]">
+        Opening Registry...
+      </p>
+    </div>
+  );
+}
 
 function NotFoundPage() {
   return (
@@ -97,11 +169,12 @@ export default function App() {
       <ThemeProvider>
         <AuthProvider>
           <BrowserRouter>
-            <Routes>
-              {/* Public Routes */}
-              <Route path="/" element={<LandingPage />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
+                {/* Public Routes */}
+                <Route path="/" element={<LandingPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/register" element={<RegisterPage />} />
               <Route path="/verify" element={<PublicVerifyPage />} />
               <Route path="/verify/:offerId" element={<PublicVerifyPage />} />
               <Route path="/ledger" element={<LedgerExplorerPage />} />
@@ -318,7 +391,8 @@ export default function App() {
 
               {/* Fallback */}
               <Route path="*" element={<NotFoundPage />} />
-            </Routes>
+              </Routes>
+            </Suspense>
             <ThemedToaster />
           </BrowserRouter>
         </AuthProvider>

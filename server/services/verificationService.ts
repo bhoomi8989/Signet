@@ -1,5 +1,10 @@
 import crypto from 'crypto';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  FRAUD_DETECTION_THRESHOLDS,
+  FRAUD_SCORE_WEIGHTS,
+  ROLE_CTC_CEILINGS,
+} from '../config/constants.ts';
 import { env } from '../config/env.ts';
 import { ICompany } from '../models/Company.ts';
 import { IDuplicateFlag, IFraudReason, IOffer, Offer } from '../models/Offer.ts';
@@ -29,6 +34,12 @@ const SUSPICIOUS_CREATOR_TOOLS = [
   'foxit phantom editor',
 ];
 
+/**
+ * Generates a collision-checked public Offer ID in the format SG-YYYY-XXXXXX.
+ */
+/**
+ * Generates a collision-checked public Offer ID in the format SG-YYYY-XXXXXX.
+ */
 export async function generateUniqueOfferId(): Promise<string> {
   const year = new Date().getFullYear();
   for (let attempt = 0; attempt < 10; attempt++) {
@@ -58,6 +69,18 @@ export interface DuplicateCheckResult {
   flags: IDuplicateFlag[];
 }
 
+/**
+ * Performs 4-way duplicate offer detection across:
+ * (a) exact SHA-256 document hash, (b) candidate + company + role uniqueness,
+ * (c) fuzzy company + CTC (±5%) + joining date window (±7 days), and
+ * (d) reused public Offer ID across different candidates.
+ */
+/**
+ * Performs 4-way duplicate offer detection across:
+ * (a) exact SHA-256 document hash, (b) candidate + company + role uniqueness,
+ * (c) fuzzy company + CTC (±5%) + joining date window (±7 days), and
+ * (d) reused public Offer ID across different candidates.
+ */
 export async function checkDuplicates(
   input: DuplicateCheckInput
 ): Promise<DuplicateCheckResult> {
@@ -108,11 +131,11 @@ export async function checkDuplicates(
   }
 
   // (c) Fuzzy match on company + CTC (±5%) + joining date (±7 days)
-  const ctcLow = input.ctc * 0.95;
-  const ctcHigh = input.ctc * 1.05;
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-  const dateLow = new Date(input.joiningDate.getTime() - sevenDaysMs);
-  const dateHigh = new Date(input.joiningDate.getTime() + sevenDaysMs);
+  const ctcLow = input.ctc * (1 - FRAUD_DETECTION_THRESHOLDS.FUZZY_CTC_TOLERANCE);
+  const ctcHigh = input.ctc * (1 + FRAUD_DETECTION_THRESHOLDS.FUZZY_CTC_TOLERANCE);
+  const windowMs = FRAUD_DETECTION_THRESHOLDS.FUZZY_JOINING_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+  const dateLow = new Date(input.joiningDate.getTime() - windowMs);
+  const dateHigh = new Date(input.joiningDate.getTime() + windowMs);
 
   const fuzzyMatches = await Offer.find({
     companyName: new RegExp(escapedCompany, 'i'),
@@ -120,7 +143,7 @@ export async function checkDuplicates(
     joiningDate: { $gte: dateLow, $lte: dateHigh },
     status: { $ne: 'Rejected' },
   })
-    .limit(3)
+    .limit(FRAUD_DETECTION_THRESHOLDS.FUZZY_MATCH_LIMIT)
     .lean();
 
   for (const m of fuzzyMatches) {
@@ -185,12 +208,19 @@ export interface RiskEvaluationOutput {
   aiAnalysis: NonNullable<IOffer['aiAnalysis']>;
 }
 
-function getRoleCtcCeiling(role: string): number {
+/**
+ * Returns the statistical CTC outlier threshold for a given job role title.
+ */
+export function getRoleCtcCeiling(role: string): number {
   const r = role.toLowerCase();
-  if (r.includes('intern')) return 2400000;
-  if (r.includes('principal') || r.includes('staff') || r.includes('director')) return 12000000;
-  if (r.includes('senior') || r.includes('lead') || r.includes('manager')) return 8000000;
-  return 5500000; // Entry/mid software & analyst roles
+  if (r.includes('intern')) return ROLE_CTC_CEILINGS.INTERN;
+  if (r.includes('principal') || r.includes('staff') || r.includes('director')) {
+    return ROLE_CTC_CEILINGS.EXECUTIVE;
+  }
+  if (r.includes('senior') || r.includes('lead') || r.includes('manager')) {
+    return ROLE_CTC_CEILINGS.SENIOR;
+  }
+  return ROLE_CTC_CEILINGS.DEFAULT;
 }
 
 async function runOptionalAiAnalysis(context: {
@@ -299,9 +329,9 @@ Return JSON with summary (1-2 sentences), aiRiskAdjustment (integer -10 to +20),
   return {
     provider: 'rule-based',
     summary:
-      context.ruleScore >= 60
+      context.ruleScore >= FRAUD_DETECTION_THRESHOLDS.HIGH_RISK_CUTOFF
         ? 'High-risk anomalies detected by deterministic fraud scoring engine.'
-        : context.ruleScore >= 25
+        : context.ruleScore >= FRAUD_DETECTION_THRESHOLDS.MEDIUM_RISK_CUTOFF
           ? 'Moderate verification warnings flagged for reviewer inspection.'
           : 'Offer parameters and document signals fall within verified baseline thresholds.',
     aiRiskAdjustment: 0,
@@ -309,6 +339,11 @@ Return JSON with summary (1-2 sentences), aiRiskAdjustment (integer -10 to +20),
   };
 }
 
+/**
+ * Evaluates a recruitment offer across 8 deterministic fraud signals (hash integrity,
+ * company verification, duplicate flags, compensation breakdown, role CTC outliers,
+ * sender domain, OCR consistency, PDF metadata tools) plus optional AI risk adjustment.
+ */
 export async function evaluateOfferRisk(
   input: RiskEvaluationInput
 ): Promise<RiskEvaluationOutput> {
@@ -324,7 +359,7 @@ export async function evaluateOfferRisk(
     reasons.push({
       code: 'HASH_MISMATCH',
       label: 'File hash mismatch',
-      weight: 35,
+      weight: FRAUD_SCORE_WEIGHTS.HASH_MISMATCH,
       severity: 'critical',
       detail: 'Computed SHA-256 hash does not match the provided verification hash',
     });
@@ -337,7 +372,7 @@ export async function evaluateOfferRisk(
     reasons.push({
       code: 'COMPANY_UNREGISTERED',
       label: 'Company not registered on Signet',
-      weight: 22,
+      weight: FRAUD_SCORE_WEIGHTS.COMPANY_UNREGISTERED,
       severity: 'medium',
       detail: `Company "${input.companyName}" has no verified employer record`,
     });
@@ -346,7 +381,7 @@ export async function evaluateOfferRisk(
     reasons.push({
       code: 'COMPANY_NOT_VERIFIED',
       label: 'Company not verified',
-      weight: 20,
+      weight: FRAUD_SCORE_WEIGHTS.COMPANY_NOT_VERIFIED,
       severity: 'medium',
       detail: `Company "${input.company.name}" verification status is ${input.company.verificationStatus}`,
     });
@@ -359,7 +394,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'HASH_ALREADY_USED',
         label: 'Hash already used',
-        weight: 40,
+        weight: FRAUD_SCORE_WEIGHTS.HASH_ALREADY_USED,
         severity: 'critical',
         detail: flag.details,
       });
@@ -367,7 +402,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'REUSED_OFFER_ID',
         label: 'Offer ID reused across candidates',
-        weight: 40,
+        weight: FRAUD_SCORE_WEIGHTS.REUSED_OFFER_ID,
         severity: 'critical',
         detail: flag.details,
       });
@@ -375,7 +410,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'FUZZY_DUPLICATE',
         label: 'Similar offer signature detected',
-        weight: 18,
+        weight: FRAUD_SCORE_WEIGHTS.FUZZY_DUPLICATE,
         severity: 'medium',
         detail: flag.details,
       });
@@ -384,11 +419,14 @@ export async function evaluateOfferRisk(
 
   // 4. Fixed + Variable + Joining Bonus vs CTC consistency
   const componentSum = input.fixedPay + input.variablePay + input.joiningBonus;
-  if (input.ctc > 0 && Math.abs(componentSum - input.ctc) / input.ctc > 0.15) {
+  if (
+    input.ctc > 0 &&
+    Math.abs(componentSum - input.ctc) / input.ctc > FRAUD_DETECTION_THRESHOLDS.CTC_BREAKDOWN_TOLERANCE
+  ) {
     reasons.push({
       code: 'CTC_BREAKDOWN_MISMATCH',
       label: 'Inconsistent fixed+variable vs CTC',
-      weight: 18,
+      weight: FRAUD_SCORE_WEIGHTS.CTC_BREAKDOWN_MISMATCH,
       severity: 'medium',
       detail: `Fixed (${input.fixedPay}) + Variable (${input.variablePay}) + Bonus (${input.joiningBonus}) = ${componentSum}, which differs from declared CTC (${input.ctc})`,
     });
@@ -401,7 +439,7 @@ export async function evaluateOfferRisk(
     reasons.push({
       code: 'CTC_OUTLIER',
       label: 'CTC unusually high for role',
-      weight: 22,
+      weight: FRAUD_SCORE_WEIGHTS.CTC_OUTLIER,
       severity: 'high',
       detail: `Declared CTC ${input.ctc} exceeds expected benchmark ceiling (${ceiling}) for "${input.role}"`,
     });
@@ -415,7 +453,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'SUSPICIOUS_SENDER_DOMAIN',
         label: 'Suspicious sender domain',
-        weight: 25,
+        weight: FRAUD_SCORE_WEIGHTS.SUSPICIOUS_SENDER_DOMAIN,
         severity: 'high',
         detail: `Offer sender email uses free public domain "${domain}" instead of corporate domain`,
       });
@@ -430,7 +468,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'DOMAIN_MISMATCH',
         label: 'Sender domain does not match company domain',
-        weight: 20,
+        weight: FRAUD_SCORE_WEIGHTS.DOMAIN_MISMATCH,
         severity: 'high',
         detail: `Sender domain "${domain}" does not match registered domain "${input.company.domain}"`,
       });
@@ -444,13 +482,13 @@ export async function evaluateOfferRisk(
     if (
       input.ocr.ctc &&
       input.ctc > 0 &&
-      Math.abs(input.ocr.ctc - input.ctc) / input.ctc > 0.1
+      Math.abs(input.ocr.ctc - input.ctc) / input.ctc > FRAUD_DETECTION_THRESHOLDS.OCR_CTC_TOLERANCE
     ) {
       ocrConsistency = false;
       reasons.push({
         code: 'OCR_CTC_MISMATCH',
         label: 'OCR CTC differs from entered CTC',
-        weight: 24,
+        weight: FRAUD_SCORE_WEIGHTS.OCR_CTC_MISMATCH,
         severity: 'high',
         detail: `Document text extracted CTC ${input.ocr.ctc} vs entered CTC ${input.ctc}`,
       });
@@ -465,7 +503,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'OCR_COMPANY_MISMATCH',
         label: 'OCR company differs from entered company',
-        weight: 20,
+        weight: FRAUD_SCORE_WEIGHTS.OCR_COMPANY_MISMATCH,
         severity: 'high',
         detail: `Document states "${input.ocr.company}" vs entered "${input.companyName}"`,
       });
@@ -483,7 +521,7 @@ export async function evaluateOfferRisk(
       reasons.push({
         code: 'METADATA_EDIT_TOOL',
         label: 'Suspicious PDF editing metadata detected',
-        weight: 25,
+        weight: FRAUD_SCORE_WEIGHTS.METADATA_EDIT_TOOL,
         severity: 'high',
         detail: `Document metadata indicates modification with "${matchedTool}"`,
       });
@@ -492,7 +530,7 @@ export async function evaluateOfferRisk(
   }
 
   const baseScore = Math.min(
-    100,
+    FRAUD_DETECTION_THRESHOLDS.MAX_SCORE,
     reasons.reduce((sum, r) => sum + r.weight, 0)
   );
 
@@ -509,8 +547,8 @@ export async function evaluateOfferRisk(
   });
 
   const finalScore = Math.max(
-    0,
-    Math.min(100, baseScore + (aiAnalysis.aiRiskAdjustment || 0))
+    FRAUD_DETECTION_THRESHOLDS.MIN_SCORE,
+    Math.min(FRAUD_DETECTION_THRESHOLDS.MAX_SCORE, baseScore + (aiAnalysis.aiRiskAdjustment || 0))
   );
 
   return {

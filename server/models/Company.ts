@@ -57,4 +57,6 @@ const CompanySchema = new Schema<ICompany>(
   { timestamps: true }
 );
 
+CompanySchema.index({ verificationStatus: 1, name: 1 });
+
 export const Company = mongoose.model<ICompany>('Company', CompanySchema);

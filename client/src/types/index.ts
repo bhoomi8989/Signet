@@ -503,10 +503,84 @@ export interface AuditLogItem {
   targetType: string;
   targetId: string;
   details?: string;
-  previousValue?: any;
-  newValue?: any;
+  previousValue?: Record<string, unknown> | null;
+  newValue?: Record<string, unknown> | null;
   prevHash: string;
   hash: string;
   createdAt: string;
 }
 
+export interface ResumeCheckItem {
+  label: string;
+  passed: boolean;
+  message: string;
+}
+
+export interface ResumeRecord {
+  _id: string;
+  originalName: string;
+  atsScore: number;
+  status: 'ATS Ready' | 'Needs Improvement';
+  checks: ResumeCheckItem[];
+  tips: string[];
+  isSharedWithHr: boolean;
+  updatedAt: string;
+  fileSize?: number;
+}
+
+export interface HrReadyResumeItem {
+  _id: string;
+  candidate: {
+    _id: string;
+    name: string;
+    email: string;
+    college: string;
+    branch: string;
+    skills: string[];
+    phone: string;
+  };
+  originalName: string;
+  atsScore: number;
+  status: 'ATS Ready' | 'Needs Improvement';
+  updatedAt: string;
+}
+
+export interface OcrPrefillData {
+  companyName?: string;
+  company?: string;
+  role?: string;
+  ctc?: number | null;
+  fixedPay?: number | null;
+  variablePay?: number | null;
+  joiningDate?: string;
+  offerIdFound?: string;
+  rawText?: string;
+  rawTextSnippet?: string;
+  sha256Hash?: string;
+  confidence?: number;
+  engine?: string;
+}
+
+export interface IntegrityCheckResult {
+  valid: boolean;
+  totalBlocks?: number;
+  totalEntries?: number;
+  totalLogs?: number;
+  brokenAtIndex?: number | null;
+  brokenAtSequence?: number | null;
+  latestHash?: string | null;
+  reason?: string;
+}
+
+export interface DecisionLogItem {
+  id: string;
+  type: 'BLACKLIST' | 'APPEAL' | 'FRAUD_REPORT' | string;
+  entityName: string;
+  entityType: string;
+  decision: string;
+  reason: string;
+  evidence?: string;
+  evidenceLinks?: string[];
+  decidedBy?: string;
+  decidedAt: string;
+}

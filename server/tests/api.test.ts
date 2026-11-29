@@ -508,7 +508,9 @@ async function runTests() {
         { token: otherHrToken }
       );
       assert.equal(checkPrivate.status, 200);
-      assert.ok(checkPrivate.data.offers.every((o: any) => o.hasConsent === false));
+      assert.ok(
+        checkPrivate.data.offers.every((o: { hasConsent: boolean }) => o.hasConsent === false)
+      );
       assert.equal(checkPrivate.data.offers[0].message, 'Candidate has not shared this');
 
       // Candidate updates per-offer consent settings to all_verified_hr with CTC breakdown
@@ -540,7 +542,7 @@ async function runTests() {
       );
       assert.equal(checkShared.status, 200);
       const sharedEntry = checkShared.data.offers.find(
-        (o: any) => o.offerId === generatedPdfOfferCode
+        (o: { offerId: string }) => o.offerId === generatedPdfOfferCode
       );
       assert.equal(sharedEntry.hasConsent, true);
       assert.equal(sharedEntry.ctc, 2100000);
@@ -902,7 +904,9 @@ async function runTests() {
       });
       assert.equal(benchmarks.status, 200);
       assert.ok(benchmarks.data.benchmarks.length >= 4);
-      assert.ok(benchmarks.data.benchmarks.every((b: any) => b.sampleSize >= 3));
+      assert.ok(
+        benchmarks.data.benchmarks.every((b: { sampleSize: number }) => b.sampleSize >= 3)
+      );
 
       const [auditCheck, ledgerCheck] = await Promise.all([
         reqJson(baseUrl, '/api/audit/verify', { token: adminTok }),

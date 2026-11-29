@@ -14,10 +14,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-function normalizeUser(raw: any): UserProfile {
+function normalizeUser(raw: UserProfile & { _id?: string }): UserProfile {
   return {
     ...raw,
-    id: raw.id || raw._id,
+    id: raw.id || raw._id || '',
   };
 }
 

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
+import { FILE_LIMITS } from '../config/constants.ts';
 import { AppError } from '../utils/AppError.ts';
 
 const ALLOWED_MIMES = new Set(['application/pdf', 'image/png', 'image/jpeg']);
@@ -25,7 +26,7 @@ function checkMagicBytes(buf: Buffer, mime: string): boolean {
 export const uploadOfferFile = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB max
+    fileSize: FILE_LIMITS.MAX_DOCUMENT_BYTES,
     files: 1,
   },
   fileFilter: (_req, file, cb) => {
@@ -45,8 +46,8 @@ export const uploadOfferFile = multer({
 export const uploadEvidenceFiles = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024,
-    files: 3,
+    fileSize: FILE_LIMITS.MAX_DOCUMENT_BYTES,
+    files: FILE_LIMITS.MAX_EVIDENCE_FILES,
   },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIMES.has(file.mimetype)) {
@@ -65,7 +66,7 @@ export const uploadEvidenceFiles = multer({
 export const uploadCsvFile = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 2 * 1024 * 1024,
+    fileSize: FILE_LIMITS.MAX_CSV_BYTES,
     files: 1,
   },
   fileFilter: (_req, file, cb) => {

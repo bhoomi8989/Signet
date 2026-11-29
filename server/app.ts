@@ -1,3 +1,4 @@
+import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import fs from 'fs';
@@ -36,6 +37,7 @@ export function createApp() {
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
+  app.use(compression({ threshold: 1024 }));
 
   const allowedOrigins = new Set(
     [
@@ -96,7 +98,7 @@ export function createApp() {
   });
 
   // Await background database connection before dispatching data-bound /api routes
-  app.use('/api', async (req, res, next) => {
+  app.use('/api', async (req, _res, next) => {
     if (req.path === '/health') return next();
     if (mongoose.connection.readyState !== 1 && databaseInitPromise) {
       try {

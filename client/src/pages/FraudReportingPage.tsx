@@ -14,7 +14,7 @@ import { EmptyState } from '../components/EmptyState.tsx';
 import { DashboardSkeleton } from '../components/Skeleton.tsx';
 import { api } from '../services/api.ts';
 import { CompanySummary, FraudCategory, FraudReportItem } from '../types/index.ts';
-import { formatDateTime } from '../utils/format.ts';
+import { formatDateTime, getErrorMessage } from '../utils/format.ts';
 
 const STATUS_STYLE: Record<string, string> = {
   Submitted: 'border-[#B8913F] text-[#8E6C27] dark:text-[#D4AF63] bg-[#B8913F]/10',
@@ -55,8 +55,8 @@ export function FraudReportingPage() {
       ]);
       setReports(repRes.reports || []);
       setCompanies(compRes.companies || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load fraud reports');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load fraud reports'));
     } finally {
       setLoading(false);
     }
@@ -93,8 +93,8 @@ export function FraudReportingPage() {
       setEvidenceText('');
       setFiles([]);
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not submit fraud report');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not submit fraud report'));
     } finally {
       setSubmitting(false);
     }
@@ -118,8 +118,8 @@ export function FraudReportingPage() {
       setSupplementText('');
       setSupplementFiles([]);
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not upload supplemental evidence');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not upload supplemental evidence'));
     } finally {
       setSupplementBusy(false);
     }
@@ -146,7 +146,7 @@ export function FraudReportingPage() {
               <select
                 id="fr-target-type"
                 value={targetType}
-                onChange={(e) => setTargetType(e.target.value as any)}
+                onChange={(e) => setTargetType(e.target.value as FraudReportItem['targetType'])}
                 className="w-full px-3 py-2 rounded border border-[#B8913F]/50 bg-[#F5EFE0] dark:bg-[#15100C] text-sm"
               >
                 <option value="offer">Offer Letter</option>
@@ -335,8 +335,10 @@ export function FraudReportingPage() {
                           onClick={async () => {
                             try {
                               await api.downloadFraudEvidence(rep._id, idx, ef.originalName);
-                            } catch (err: any) {
-                              toast.error(err?.message || 'Could not download evidence file');
+                            } catch (err: unknown) {
+                              toast.error(
+                                getErrorMessage(err, 'Could not download evidence file')
+                              );
                             }
                           }}
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#B8913F]/45 text-xs hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"

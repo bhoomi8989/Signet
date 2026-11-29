@@ -2,10 +2,32 @@ import { Request, Response } from 'express';
 import { BlacklistEntry } from '../models/BlacklistEntry.ts';
 import { FraudReport } from '../models/FraudReport.ts';
 import { IOffer, Offer } from '../models/Offer.ts';
+import {
+  clearAnalyticsCache,
+  getCachedAnalytics,
+  setCachedAnalytics,
+} from '../services/analyticsCache.ts';
 import { generateAnalyticsSummaryPdf } from '../services/pdfGeneratorService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
 import { toCsv } from '../utils/csvSafe.ts';
+
+export { clearAnalyticsCache };
+
+function buildAnalyticsCacheKey(prefix: string, req: Request): string {
+  const scope =
+    req.user && (req.user.role === 'hr' || req.user.role === 'company_admin')
+      ? String(req.user.companyId || '')
+      : 'all';
+  return JSON.stringify([
+    prefix,
+    scope,
+    req.query.companyId ? String(req.query.companyId) : '',
+    req.query.role ? String(req.query.role).trim().toLowerCase() : '',
+    req.query.startDate ? String(req.query.startDate) : '',
+    req.query.endDate ? String(req.query.endDate) : '',
+  ]);
+}
 
 function buildOfferFilter(req: Request): Record<string, unknown> {
   const filter: Record<string, unknown> = {};
@@ -40,6 +62,12 @@ function estimateAnnualInHand(ctc: number, fixedPay: number): number {
 }
 
 export const getAnalyticsOverview = asyncHandler(async (req: Request, res: Response) => {
+  const cacheKey = buildAnalyticsCacheKey('overview', req);
+  const cached = getCachedAnalytics<Record<string, unknown>>(cacheKey);
+  if (cached) {
+    return res.json(cached);
+  }
+
   const filter = buildOfferFilter(req);
   const allOffers = await Offer.find(filter).lean();
   const verifiedOffers = allOffers.filter((o) => o.status === 'Verified');
@@ -102,7 +130,7 @@ export const getAnalyticsOverview = asyncHandler(async (req: Request, res: Respo
   ).length;
   const acceptanceRate = decidedCount > 0 ? Math.round((acceptedCount / decidedCount) * 100) : 0;
 
-  res.json({
+  const responsePayload = {
     success: true,
     overview: {
       totalOffers: allOffers.length,
@@ -139,7 +167,9 @@ export const getAnalyticsOverview = asyncHandler(async (req: Request, res: Respo
         a.month.localeCompare(b.month)
       ),
     },
-  });
+  };
+  setCachedAnalytics(cacheKey, responsePayload);
+  res.json(responsePayload);
 });
 
 export const compareCandidateOffers = asyncHandler(async (req: Request, res: Response) => {
@@ -157,12 +187,27 @@ export const compareCandidateOffers = asyncHandler(async (req: Request, res: Res
     );
   }
 
-  const offers: IOffer[] = [];
+  const offers: Array<Pick<
+    IOffer,
+    | 'offerId'
+    | 'candidateId'
+    | 'candidateEmail'
+    | 'status'
+    | 'companyName'
+    | 'role'
+    | 'location'
+    | 'ctc'
+    | 'fixedPay'
+    | 'variablePay'
+    | 'joiningBonus'
+    | 'currency'
+    | 'joiningDate'
+  >> = [];
   for (const id of rawIds) {
     const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
     const offer = isObjectId
-      ? await Offer.findById(id)
-      : await Offer.findOne({ offerId: id.toUpperCase() });
+      ? await Offer.findById(id).lean()
+      : await Offer.findOne({ offerId: id.toUpperCase() }).lean();
     if (!offer) throw new AppError(`Offer ${id} not found`, 404, 'OFFER_NOT_FOUND');
 
     const isOwner =
@@ -213,6 +258,11 @@ export const compareCandidateOffers = asyncHandler(async (req: Request, res: Res
 });
 
 export const getMarketBenchmarks = asyncHandler(async (_req: Request, res: Response) => {
+  const cached = getCachedAnalytics<Record<string, unknown>>('benchmarks');
+  if (cached) {
+    return res.json(cached);
+  }
+
   const verified = await Offer.find({ status: 'Verified' })
     .select('role ctc fixedPay variablePay')
     .lean();
@@ -257,12 +307,14 @@ export const getMarketBenchmarks = asyncHandler(async (_req: Request, res: Respo
     });
   }
 
-  res.json({
+  const payload = {
     success: true,
     kAnonymityMinimum: 3,
     benchmarks,
     suppressedRoles,
-  });
+  };
+  setCachedAnalytics('benchmarks', payload);
+  res.json(payload);
 });
 
 async function computeAdminSummaryData(filter: Record<string, unknown>) {
@@ -320,9 +372,17 @@ async function computeAdminSummaryData(filter: Record<string, unknown>) {
 }
 
 export const getAdminSummary = asyncHandler(async (req: Request, res: Response) => {
+  const cacheKey = buildAnalyticsCacheKey('admin_summary', req);
+  const cached = getCachedAnalytics<Record<string, unknown>>(cacheKey);
+  if (cached) {
+    return res.json(cached);
+  }
+
   const filter = buildOfferFilter(req);
   const summary = await computeAdminSummaryData(filter);
-  res.json({ success: true, summary });
+  const payload = { success: true, summary };
+  setCachedAnalytics(cacheKey, payload);
+  res.json(payload);
 });
 
 export const exportAdminAnalytics = asyncHandler(async (req: Request, res: Response) => {

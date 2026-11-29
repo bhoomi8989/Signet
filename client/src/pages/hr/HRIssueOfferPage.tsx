@@ -12,7 +12,7 @@ import { VerificationStamp } from '../../components/StatusStamp.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
 import { CompanySummary, OfferRecord } from '../../types/index.ts';
-import { formatDate, formatExactCurrency } from '../../utils/format.ts';
+import { formatDate, formatExactCurrency, getErrorMessage } from '../../utils/format.ts';
 
 function plusDaysIso(days: number): string {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -113,8 +113,8 @@ export function HRIssueOfferPage() {
       toast.success(
         `Official offer ${res.offer.offerId} issued with QR PDF & RSA signature!`
       );
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not issue offer');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not issue offer'));
     } finally {
       setSubmitting(false);
     }
@@ -218,7 +218,7 @@ export function HRIssueOfferPage() {
               <select
                 id="iss-type"
                 value={employmentType}
-                onChange={(e) => setEmploymentType(e.target.value as any)}
+                onChange={(e) => setEmploymentType(e.target.value as OfferRecord['employmentType'])}
                 className="w-full px-3.5 py-2 rounded border border-[#B8913F]/50 bg-[#F5EFE0] dark:bg-[#15100C] text-sm"
               >
                 <option value="Full-Time">Full-Time</option>

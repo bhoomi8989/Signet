@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   BarChart3,
   CheckCircle2,
@@ -27,13 +27,14 @@ import { DashboardLayout } from '../components/DashboardLayout.tsx';
 import { CornerFlourishes } from '../components/SignetLogo.tsx';
 import { DashboardSkeleton } from '../components/Skeleton.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { useDebounce } from '../hooks/useDebounce.ts';
 import { api } from '../services/api.ts';
 import {
   AnalyticsOverview,
   MarketBenchmarkItem,
   SuppressedBenchmarkItem,
 } from '../types/index.ts';
-import { formatCurrency, formatExactCurrency } from '../utils/format.ts';
+import { formatCurrency, formatExactCurrency, getErrorMessage } from '../utils/format.ts';
 
 const VINTAGE_COLORS = ['#7A1F2B', '#4F6F52', '#B8913F', '#1B2A41', '#8E6C27', '#5E3A2E'];
 
@@ -44,6 +45,204 @@ const STATUS_COLORS: Record<string, string> = {
   Expired: '#6B7280',
 };
 
+const TransparencyChartsGrid = memo(function TransparencyChartsGrid({
+  overview,
+  splitChartData,
+  axisColor,
+  gridColor,
+  tooltipStyle,
+}: {
+  overview: AnalyticsOverview;
+  splitChartData: Array<{ name: string; value: number }>;
+  axisColor: string;
+  gridColor: string;
+  tooltipStyle: CSSProperties;
+}) {
+  return (
+    <>
+      {/* Row 1: Verified Offers by Company & Average CTC by Role */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="notary-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-[#7A1F2B] dark:text-[#D4AF63]" />
+              Verified Offers by Company
+            </h2>
+            <span className="font-stamp text-[10px] uppercase text-[#8E6C27] dark:text-[#D4AF63]">
+              Count
+            </span>
+          </div>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart data={overview.verifiedByCompany}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                <XAxis dataKey="companyName" tick={{ fill: axisColor, fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="count" name="Verified Offers" fill="#7A1F2B" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="notary-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold flex items-center gap-2">
+              <BarChart3 className="w-4 h-4 text-[#4F6F52] dark:text-[#8DC092]" />
+              Average CTC & Count by Role
+            </h2>
+            <span className="font-stamp text-[10px] uppercase text-[#8E6C27] dark:text-[#D4AF63]">
+              INR Mean
+            </span>
+          </div>
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart data={overview.verifiedByRole}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                <XAxis dataKey="role" tick={{ fill: axisColor, fontSize: 10 }} />
+                <YAxis
+                  tickFormatter={(v) => `${Math.round(Number(v) / 100000)}L`}
+                  tick={{ fill: axisColor, fontSize: 11 }}
+                />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(val, name) =>
+                    name === 'Average CTC'
+                      ? [formatCurrency(Number(val ?? 0), 'INR'), String(name)]
+                      : [val ?? 0, String(name ?? '')]
+                  }
+                />
+                <Bar dataKey="avgCtc" name="Average CTC" fill="#B8913F" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: CTC Distribution, Offers by Status, Fixed vs Variable */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="notary-card p-5 space-y-3">
+          <h2 className="font-display text-lg font-bold">CTC Distribution Bands</h2>
+          <div className="h-60">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <BarChart data={overview.ctcDistribution}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+                <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
+                <Tooltip contentStyle={tooltipStyle} />
+                <Bar dataKey="count" name="Offers" fill="#4F6F52" radius={[3, 3, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="notary-card p-5 space-y-3">
+          <h2 className="font-display text-lg font-bold flex items-center gap-2">
+            <PieChartIcon className="w-4 h-4 text-[#7A1F2B] dark:text-[#D4AF63]" />
+            Offers by Status
+          </h2>
+          <div className="h-60">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <PieChart>
+                <Pie
+                  data={overview.offersByStatus}
+                  dataKey="count"
+                  nameKey="status"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={45}
+                  outerRadius={76}
+                  paddingAngle={3}
+                >
+                  {overview.offersByStatus.map((entry, idx) => (
+                    <Cell
+                      key={entry.status}
+                      fill={
+                        STATUS_COLORS[entry.status] ||
+                        VINTAGE_COLORS[idx % VINTAGE_COLORS.length]
+                      }
+                    />
+                  ))}
+                </Pie>
+                <Tooltip contentStyle={tooltipStyle} />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="notary-card p-5 space-y-3">
+          <h2 className="font-display text-lg font-bold">Fixed vs Variable Pay Split</h2>
+          <div className="h-60">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+              <PieChart>
+                <Pie
+                  data={splitChartData}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={45}
+                  outerRadius={76}
+                  paddingAngle={3}
+                >
+                  <Cell fill="#1B2A41" />
+                  <Cell fill="#B8913F" />
+                </Pie>
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(val) => [`${val ?? 0}%`, 'Share']}
+                />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 3: Monthly Trend + Verified by Role Count */}
+      <div className="notary-card p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-lg font-bold flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-[#7A1F2B] dark:text-[#D4AF63]" />
+            Monthly Offer Volume & Verification Trend
+          </h2>
+          <span className="font-stamp text-[10px] uppercase text-[#8E6C27] dark:text-[#D4AF63]">
+            Chronological
+          </span>
+        </div>
+        <div className="h-64">
+          <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+            <AreaChart data={overview.monthlyTrend}>
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
+              <XAxis dataKey="month" tick={{ fill: axisColor, fontSize: 11 }} />
+              <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
+              <Tooltip contentStyle={tooltipStyle} />
+              <Legend wrapperStyle={{ fontSize: '11px' }} />
+              <Area
+                type="monotone"
+                dataKey="total"
+                name="Total Offers"
+                stroke="#B8913F"
+                fill="#B8913F"
+                fillOpacity={0.22}
+              />
+              <Area
+                type="monotone"
+                dataKey="verified"
+                name="Verified Offers"
+                stroke="#4F6F52"
+                fill="#4F6F52"
+                fillOpacity={0.35}
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </>
+  );
+});
+
 export function TransparencyDashboardPage() {
   const { isDark } = useTheme();
   const [loading, setLoading] = useState(true);
@@ -52,44 +251,69 @@ export function TransparencyDashboardPage() {
   const [suppressedRoles, setSuppressedRoles] = useState<SuppressedBenchmarkItem[]>([]);
   const [kMin, setKMin] = useState(3);
   const [roleFilter, setRoleFilter] = useState('');
+  const debouncedRoleFilter = useDebounce(roleFilter, 300);
 
-  const axisColor = isDark ? '#C7B99E' : '#4B5568';
-  const gridColor = isDark ? 'rgba(212, 175, 99, 0.16)' : 'rgba(184, 145, 63, 0.25)';
-  const tooltipStyle = {
-    backgroundColor: isDark ? '#1E1712' : '#FBF7EC',
-    borderColor: 'rgba(184, 145, 63, 0.6)',
-    color: isDark ? '#F5EFE0' : '#1B2A41',
-    fontSize: '12px',
-  };
+  const axisColor = useMemo(() => (isDark ? '#C7B99E' : '#4B5568'), [isDark]);
+  const gridColor = useMemo(
+    () => (isDark ? 'rgba(212, 175, 99, 0.16)' : 'rgba(184, 145, 63, 0.25)'),
+    [isDark]
+  );
+  const tooltipStyle = useMemo(
+    () => ({
+      backgroundColor: isDark ? '#1E1712' : '#FBF7EC',
+      borderColor: 'rgba(184, 145, 63, 0.6)',
+      color: isDark ? '#F5EFE0' : '#1B2A41',
+      fontSize: '12px',
+    }),
+    [isDark]
+  );
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getBenchmarks()
+      .then((bmRes) => {
+        if (!active) return;
+        setBenchmarks(bmRes.benchmarks || []);
+        setSuppressedRoles(bmRes.suppressedRoles || []);
+        setKMin(bmRes.kAnonymityMinimum || 3);
+      })
+      .catch(() => {
+        // Overview handler reports analytics errors
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [ovRes, bmRes] = await Promise.all([
-        api.getAnalyticsOverview(roleFilter.trim() ? { role: roleFilter.trim() } : undefined),
-        api.getBenchmarks(),
-      ]);
+      const ovRes = await api.getAnalyticsOverview(
+        debouncedRoleFilter.trim() ? { role: debouncedRoleFilter.trim() } : undefined
+      );
       setOverview(ovRes.overview);
-      setBenchmarks(bmRes.benchmarks || []);
-      setSuppressedRoles(bmRes.suppressedRoles || []);
-      setKMin(bmRes.kAnonymityMinimum || 3);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load transparency analytics');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load transparency analytics'));
     } finally {
       setLoading(false);
     }
-  }, [roleFilter]);
+  }, [debouncedRoleFilter]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const splitChartData = overview
-    ? [
-        { name: 'Fixed Pay', value: overview.fixedVsVariableSplit.fixedPercent },
-        { name: 'Variable Pay', value: overview.fixedVsVariableSplit.variablePercent },
-      ]
-    : [];
+  const splitChartData = useMemo(
+    () =>
+      overview
+        ? [
+            { name: 'Fixed Pay', value: overview.fixedVsVariableSplit.fixedPercent },
+            { name: 'Variable Pay', value: overview.fixedVsVariableSplit.variablePercent },
+          ]
+        : [],
+    [overview]
+  );
 
   return (
     <DashboardLayout
@@ -179,185 +403,13 @@ export function TransparencyDashboardPage() {
               </div>
             </div>
 
-            {/* Row 1: Verified Offers by Company & Average CTC by Role */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="notary-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-lg font-bold flex items-center gap-2">
-                    <BarChart3 className="w-4 h-4 text-[#7A1F2B] dark:text-[#D4AF63]" />
-                    Verified Offers by Company
-                  </h2>
-                  <span className="font-stamp text-[10px] uppercase text-[#8E6C27] dark:text-[#D4AF63]">
-                    Count
-                  </span>
-                </div>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <BarChart data={overview.verifiedByCompany}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                      <XAxis dataKey="companyName" tick={{ fill: axisColor, fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Bar dataKey="count" name="Verified Offers" fill="#7A1F2B" radius={[3, 3, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="notary-card p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-display text-lg font-bold flex items-center gap-2">
-                    <BarChart3 className="w-4 h-4 text-[#4F6F52] dark:text-[#8DC092]" />
-                    Average CTC & Count by Role
-                  </h2>
-                  <span className="font-stamp text-[10px] uppercase text-[#8E6C27] dark:text-[#D4AF63]">
-                    INR Mean
-                  </span>
-                </div>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <BarChart data={overview.verifiedByRole}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                      <XAxis dataKey="role" tick={{ fill: axisColor, fontSize: 10 }} />
-                      <YAxis
-                        tickFormatter={(v) => `${Math.round(Number(v) / 100000)}L`}
-                        tick={{ fill: axisColor, fontSize: 11 }}
-                      />
-                      <Tooltip
-                        contentStyle={tooltipStyle}
-                        formatter={(val: any, name: any) =>
-                          name === 'Average CTC'
-                            ? [formatCurrency(Number(val), 'INR'), name]
-                            : [val, name]
-                        }
-                      />
-                      <Bar dataKey="avgCtc" name="Average CTC" fill="#B8913F" radius={[3, 3, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 2: CTC Distribution, Offers by Status, Fixed vs Variable */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="notary-card p-5 space-y-3">
-                <h2 className="font-display text-lg font-bold">CTC Distribution Bands</h2>
-                <div className="h-60">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <BarChart data={overview.ctcDistribution}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                      <XAxis dataKey="label" tick={{ fill: axisColor, fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Bar dataKey="count" name="Offers" fill="#4F6F52" radius={[3, 3, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="notary-card p-5 space-y-3">
-                <h2 className="font-display text-lg font-bold flex items-center gap-2">
-                  <PieChartIcon className="w-4 h-4 text-[#7A1F2B] dark:text-[#D4AF63]" />
-                  Offers by Status
-                </h2>
-                <div className="h-60">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <PieChart>
-                      <Pie
-                        data={overview.offersByStatus}
-                        dataKey="count"
-                        nameKey="status"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={45}
-                        outerRadius={76}
-                        paddingAngle={3}
-                      >
-                        {overview.offersByStatus.map((entry, idx) => (
-                          <Cell
-                            key={entry.status}
-                            fill={
-                              STATUS_COLORS[entry.status] ||
-                              VINTAGE_COLORS[idx % VINTAGE_COLORS.length]
-                            }
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={tooltipStyle} />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              <div className="notary-card p-5 space-y-3">
-                <h2 className="font-display text-lg font-bold">Fixed vs Variable Pay Split</h2>
-                <div className="h-60">
-                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                    <PieChart>
-                      <Pie
-                        data={splitChartData}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={45}
-                        outerRadius={76}
-                        paddingAngle={3}
-                      >
-                        <Cell fill="#1B2A41" />
-                        <Cell fill="#B8913F" />
-                      </Pie>
-                      <Tooltip
-                        contentStyle={tooltipStyle}
-                        formatter={(val: any) => [`${val}%`, 'Share']}
-                      />
-                      <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-
-            {/* Row 3: Monthly Trend + Verified by Role Count */}
-            <div className="notary-card p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-lg font-bold flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-[#7A1F2B] dark:text-[#D4AF63]" />
-                  Monthly Offer Volume & Verification Trend
-                </h2>
-                <span className="font-stamp text-[10px] uppercase text-[#8E6C27] dark:text-[#D4AF63]">
-                  Chronological
-                </span>
-              </div>
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                  <AreaChart data={overview.monthlyTrend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={gridColor} />
-                    <XAxis dataKey="month" tick={{ fill: axisColor, fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fill: axisColor, fontSize: 11 }} />
-                    <Tooltip contentStyle={tooltipStyle} />
-                    <Legend wrapperStyle={{ fontSize: '11px' }} />
-                    <Area
-                      type="monotone"
-                      dataKey="total"
-                      name="Total Offers"
-                      stroke="#B8913F"
-                      fill="#B8913F"
-                      fillOpacity={0.22}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="verified"
-                      name="Verified Offers"
-                      stroke="#4F6F52"
-                      fill="#4F6F52"
-                      fillOpacity={0.35}
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+            <TransparencyChartsGrid
+              overview={overview}
+              splitChartData={splitChartData}
+              axisColor={axisColor}
+              gridColor={gridColor}
+              tooltipStyle={tooltipStyle}
+            />
 
             {/* K-Anonymous Market Benchmarks */}
             <div className="relative notary-card p-6 space-y-4">

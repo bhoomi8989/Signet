@@ -3,7 +3,6 @@ import { AnimatePresence, motion, useInView } from 'framer-motion';
 import {
   ArrowRight,
   ChevronDown,
-  Eye,
   FileCheck2,
   Flame,
   Lock,
@@ -24,7 +23,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
 import { PublicVerificationResult } from '../types/index.ts';
-import { formatDate } from '../utils/format.ts';
+import { formatDate, getErrorMessage } from '../utils/format.ts';
 
 function AnimatedCounter({
   target,
@@ -109,8 +108,8 @@ export function LandingPage() {
     try {
       const res = await api.publicVerifyOffer(cleaned);
       setVerifyResult(res.verification);
-    } catch (err: any) {
-      setVerifyError(err?.message || 'No matching offer record found in the Signet ledger.');
+    } catch (err: unknown) {
+      setVerifyError(getErrorMessage(err, 'No matching offer record found in the Signet ledger.'));
     } finally {
       setVerifying(false);
     }

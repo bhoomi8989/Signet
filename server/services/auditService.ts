@@ -52,6 +52,10 @@ function stableJson(val: unknown): string {
   return JSON.stringify(val);
 }
 
+/**
+ * Appends a serialized, SHA-256 hash-chained audit entry to the immutable audit trail.
+ * Writes are queued sequentially to prevent concurrent sequence/prevHash collisions.
+ */
 export function logAudit(input: AuditInput): Promise<IAuditLog> {
   const task = auditQueue.then(async () => {
     const last = await AuditLog.findOne().sort({ sequence: -1 }).lean();
@@ -99,6 +103,10 @@ export function logAudit(input: AuditInput): Promise<IAuditLog> {
   return task;
 }
 
+/**
+ * Walks the full AuditLog collection from sequence #1 to head, verifying sequential
+ * numbering, prevHash linkage, and recomputed SHA-256 integrity for every entry.
+ */
 export async function verifyAuditChain(): Promise<{
   valid: boolean;
   totalEntries: number;

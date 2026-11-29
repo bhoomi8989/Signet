@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, FilePlus2, Scale, ShieldCheck, UserCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
@@ -10,7 +10,7 @@ import { OfferLifecycleLabel, VerificationStamp } from '../../components/StatusS
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
 import { ConsentGrantItem, ConsentRequestItem, OfferRecord } from '../../types/index.ts';
-import { formatCurrency, formatDate } from '../../utils/format.ts';
+import { formatCurrency, formatDate, getErrorMessage } from '../../utils/format.ts';
 
 export function CandidateDashboard() {
   const { user } = useAuth();
@@ -31,8 +31,8 @@ export function CandidateDashboard() {
       setOffers(offersRes.offers || []);
       setGrants((grantsRes.grants || []).filter((g: ConsentGrantItem) => g.status === 'active'));
       setRequests((reqRes.requests || []).filter((r: ConsentRequestItem) => r.status === 'pending'));
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load dashboard overview');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load dashboard overview'));
     } finally {
       setLoading(false);
     }
@@ -48,8 +48,8 @@ export function CandidateDashboard() {
       await api.respondConsentRequest(id, decision);
       toast.success(decision === 'approved' ? 'Consent granted' : 'Consent denied');
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update consent request');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update consent request'));
     } finally {
       setRespondingId(null);
     }

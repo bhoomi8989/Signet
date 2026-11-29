@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { FileText, Image as ImageIcon, UploadCloud, X } from 'lucide-react';
 import { formatBytes } from '../utils/format.ts';
 

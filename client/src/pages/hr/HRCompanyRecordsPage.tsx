@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -11,14 +11,102 @@ import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { EmptyState } from '../../components/EmptyState.tsx';
 import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { OfferLifecycleLabel, VerificationStamp } from '../../components/StatusStamp.tsx';
+import { useDebounce } from '../../hooks/useDebounce.ts';
 import { api } from '../../services/api.ts';
 import { CandidateOfferStatus, OfferRecord } from '../../types/index.ts';
-import { formatDate, formatDateTime, formatExactCurrency } from '../../utils/format.ts';
+import {
+  formatDate,
+  formatDateTime,
+  formatExactCurrency,
+  getErrorMessage,
+} from '../../utils/format.ts';
+
+const CompanyRecordRow = memo(function CompanyRecordRow({
+  rec,
+  isUpdating,
+  onLifecycleChange,
+  onOpenHistory,
+}: {
+  rec: OfferRecord;
+  isUpdating: boolean;
+  onLifecycleChange: (offer: OfferRecord, nextStatus: CandidateOfferStatus) => void;
+  onOpenHistory: (offer: OfferRecord) => void;
+}) {
+  const locked = rec.status === 'Rejected' || rec.status === 'Expired';
+  return (
+    <tr className="hover:bg-[#ECE3CE]/35 dark:hover:bg-[#292019]/40">
+      <td className="py-3 px-4 font-stamp text-xs whitespace-nowrap">
+        {rec.offerId}
+        <span className="block text-[10px] text-[#4B5568] dark:text-[#C7B99E]">
+          {formatDate(rec.createdAt)}
+        </span>
+      </td>
+      <td className="py-3 px-4">
+        <p className="font-semibold">{rec.candidateName}</p>
+        <p className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
+          {rec.candidateEmail}
+        </p>
+      </td>
+      <td className="py-3 px-4">
+        <p className="font-medium">{rec.role}</p>
+        <p className="text-xs tabular-nums text-[#4B5568] dark:text-[#C7B99E]">
+          {formatExactCurrency(rec.ctc, rec.currency)}
+        </p>
+      </td>
+      <td className="py-3 px-4">
+        <VerificationStamp status={rec.status} />
+      </td>
+      <td className="py-3 px-4">
+        <div className="flex items-center gap-2">
+          <OfferLifecycleLabel status={rec.candidateStatus} />
+          {!locked && (
+            <select
+              aria-label={`Update lifecycle status for ${rec.offerId}`}
+              disabled={isUpdating}
+              value={rec.candidateStatus}
+              onChange={(e) => onLifecycleChange(rec, e.target.value as CandidateOfferStatus)}
+              className="px-2 py-1 rounded border border-[#B8913F]/45 bg-[#F5EFE0] dark:bg-[#15100C] text-xs"
+            >
+              {(['Offered', 'Accepted', 'Declined', 'Withdrawn', 'Joined'] as CandidateOfferStatus[]).map(
+                (st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                )
+              )}
+            </select>
+          )}
+        </div>
+      </td>
+      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+        <button
+          type="button"
+          onClick={() => onOpenHistory(rec)}
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#B8913F]/45 text-xs hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"
+        >
+          <History className="w-3.5 h-3.5" />
+          Log
+        </button>
+        {rec.document?.originalName && (
+          <button
+            type="button"
+            onClick={() => api.downloadOfferDocument(rec.offerId)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#B8913F]/45 text-xs hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            PDF
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+});
 
 export function HRCompanyRecordsPage() {
   const [records, setRecords] = useState<OfferRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [statusFilter, setStatusFilter] = useState('');
   const [lifecycleFilter, setLifecycleFilter] = useState('');
   const [sortBy, setSortBy] = useState<'newest' | 'ctc_desc' | 'name_asc'>('newest');
@@ -35,22 +123,19 @@ export function HRCompanyRecordsPage() {
       const res = await api.listCompanyRecords({
         page,
         limit: 10,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         status: statusFilter || undefined,
         candidateStatus: lifecycleFilter || undefined,
       });
-      const list: OfferRecord[] = res.records || [];
-      if (sortBy === 'ctc_desc') list.sort((a, b) => (b.ctc || 0) - (a.ctc || 0));
-      else if (sortBy === 'name_asc') list.sort((a, b) => a.candidateName.localeCompare(b.candidateName));
-      setRecords(list);
+      setRecords(res.records || []);
       setTotal(res.total || 0);
       setTotalPages(Math.max(1, res.totalPages || 1));
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load company records');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load company records'));
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, lifecycleFilter, sortBy]);
+  }, [page, debouncedSearch, statusFilter, lifecycleFilter]);
 
   useEffect(() => {
     loadRecords();
@@ -58,7 +143,15 @@ export function HRCompanyRecordsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, lifecycleFilter]);
+  }, [debouncedSearch, statusFilter, lifecycleFilter]);
+
+  const sortedRecords = useMemo(() => {
+    if (sortBy === 'newest') return records;
+    const copy = [...records];
+    if (sortBy === 'ctc_desc') copy.sort((a, b) => (b.ctc || 0) - (a.ctc || 0));
+    else if (sortBy === 'name_asc') copy.sort((a, b) => a.candidateName.localeCompare(b.candidateName));
+    return copy;
+  }, [records, sortBy]);
 
   const handleLifecycleChange = async (offer: OfferRecord, nextStatus: CandidateOfferStatus) => {
     setUpdatingOfferId(offer.offerId);
@@ -70,8 +163,8 @@ export function HRCompanyRecordsPage() {
       );
       setRecords((prev) => prev.map((r) => (r.offerId === offer.offerId ? res.offer : r)));
       toast.success(`${offer.offerId} status updated to ${nextStatus}`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Status update failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Status update failed'));
     } finally {
       setUpdatingOfferId(null);
     }
@@ -81,8 +174,8 @@ export function HRCompanyRecordsPage() {
     try {
       await api.exportCompanyRecordsCsv();
       toast.success('Exported company records CSV');
-    } catch (err: any) {
-      toast.error(err?.message || 'CSV export failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'CSV export failed'));
     }
   };
 
@@ -136,7 +229,7 @@ export function HRCompanyRecordsPage() {
           <div className="flex gap-2">
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as 'newest' | 'ctc_desc' | 'name_asc')}
               aria-label="Sort records"
               className="flex-1 px-2.5 py-2 rounded border border-[#B8913F]/45 bg-[#F5EFE0] dark:bg-[#15100C] text-xs"
             >
@@ -176,78 +269,15 @@ export function HRCompanyRecordsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#B8913F]/20">
-                {records.map((rec) => {
-                  const locked = rec.status === 'Rejected' || rec.status === 'Expired';
-                  return (
-                    <tr key={rec._id} className="hover:bg-[#ECE3CE]/35 dark:hover:bg-[#292019]/40">
-                      <td className="py-3 px-4 font-stamp text-xs whitespace-nowrap">
-                        {rec.offerId}
-                        <span className="block text-[10px] text-[#4B5568] dark:text-[#C7B99E]">
-                          {formatDate(rec.createdAt)}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-semibold">{rec.candidateName}</p>
-                        <p className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
-                          {rec.candidateEmail}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-medium">{rec.role}</p>
-                        <p className="text-xs tabular-nums text-[#4B5568] dark:text-[#C7B99E]">
-                          {formatExactCurrency(rec.ctc, rec.currency)}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <VerificationStamp status={rec.status} />
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2">
-                          <OfferLifecycleLabel status={rec.candidateStatus} />
-                          {!locked && (
-                            <select
-                              aria-label={`Update lifecycle status for ${rec.offerId}`}
-                              disabled={updatingOfferId === rec.offerId}
-                              value={rec.candidateStatus}
-                              onChange={(e) =>
-                                handleLifecycleChange(rec, e.target.value as CandidateOfferStatus)
-                              }
-                              className="px-2 py-1 rounded border border-[#B8913F]/45 bg-[#F5EFE0] dark:bg-[#15100C] text-xs"
-                            >
-                              {(['Offered', 'Accepted', 'Declined', 'Withdrawn', 'Joined'] as CandidateOfferStatus[]).map(
-                                (st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                )
-                              )}
-                            </select>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                        <button
-                          type="button"
-                          onClick={() => setHistoryOffer(rec)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#B8913F]/45 text-xs hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"
-                        >
-                          <History className="w-3.5 h-3.5" />
-                          Log
-                        </button>
-                        {rec.document?.originalName && (
-                          <button
-                            type="button"
-                            onClick={() => api.downloadOfferDocument(rec.offerId)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#B8913F]/45 text-xs hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            PDF
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {sortedRecords.map((rec) => (
+                  <CompanyRecordRow
+                    key={rec._id}
+                    rec={rec}
+                    isUpdating={updatingOfferId === rec.offerId}
+                    onLifecycleChange={handleLifecycleChange}
+                    onOpenHistory={setHistoryOffer}
+                  />
+                ))}
               </tbody>
             </table>
           </div>

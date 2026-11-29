@@ -12,6 +12,7 @@ import {
 import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { ApiError, api } from '../services/api.ts';
+import { getErrorMessage } from '../utils/format.ts';
 
 const DEMO_ACCOUNTS = [
   { label: 'Candidate', email: 'candidate@demo.com', hint: 'Aarav Mehta' },
@@ -56,18 +57,19 @@ export function LoginPage() {
           ? redirectFrom
           : getHomePathForRole(signedIn.role);
       navigate(target, { replace: true });
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (
         err instanceof ApiError &&
         (err.code === 'BLACKLISTED' || err.code === 'COMPANY_BLACKLISTED')
       ) {
+        const details = err.details as { blacklistEntryId?: string } | undefined;
         setBlacklistedInfo({
           message: err.message,
-          blacklistEntryId: err.details?.blacklistEntryId,
+          blacklistEntryId: details?.blacklistEntryId,
           email: loginEmail.trim(),
         });
       } else {
-        toast.error(err?.message || 'Sign in failed');
+        toast.error(getErrorMessage(err, 'Sign in failed'));
       }
     } finally {
       setSubmitting(false);
@@ -106,8 +108,8 @@ export function LoginPage() {
       setAppealSubmittedId(res.appeal?._id || 'SUBMITTED');
       setAppealOpen(false);
       toast.success('Appeal submitted to Platform Administration.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not submit appeal');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not submit appeal'));
     } finally {
       setAppealSubmitting(false);
     }

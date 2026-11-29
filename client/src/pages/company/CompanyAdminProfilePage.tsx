@@ -17,6 +17,7 @@ import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
 import { CompanySummary } from '../../types/index.ts';
+import { getErrorMessage } from '../../utils/format.ts';
 
 export function CompanyAdminProfilePage() {
   const { user } = useAuth();
@@ -54,8 +55,8 @@ export function CompanyAdminProfilePage() {
       setGstNumber(c.gstNumber || '');
       setCinNumber(c.cinNumber || '');
       setHeadquarters(c.headquarters || '');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load company profile');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load company profile'));
     } finally {
       setLoading(false);
     }
@@ -92,8 +93,8 @@ export function CompanyAdminProfilePage() {
       });
       setCompany(res.company);
       toast.success('Company verification dossier updated');
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update company profile');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update company profile'));
     } finally {
       setSaving(false);
     }

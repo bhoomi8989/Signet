@@ -1,22 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-  Bot,
-  ChevronDown,
-  CornerDownLeft,
-  Flame,
-  HelpCircle,
-  MessageSquare,
-  RotateCcw,
-  Send,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { HelpCircle, RotateCcw, Send, Sparkles, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext.tsx';
-import { useTheme } from '../context/ThemeContext.tsx';
 import { getAuthToken } from '../services/api.ts';
+import { getErrorMessage } from '../utils/format.ts';
 import { SignetWaxSeal } from './SignetLogo.tsx';
+
+let chatMsgSeq = 0;
+function createChatMsgId(prefix: string): string {
+  chatMsgSeq += 1;
+  return `${prefix}-${chatMsgSeq}`;
+}
 
 interface Message {
   id: string;
@@ -55,7 +50,6 @@ const ROLE_SUGGESTIONS: Record<string, string[]> = {
 
 export function ChatWidget() {
   const { user } = useAuth();
-  const { isDark } = useTheme();
 
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -95,7 +89,7 @@ export function ChatWidget() {
     if (!messageText || loading) return;
 
     const userMessage: Message = {
-      id: `usr-${Date.now()}`,
+      id: createChatMsgId('usr'),
       role: 'user',
       text: messageText,
       timestamp: new Date(),
@@ -132,7 +126,7 @@ export function ChatWidget() {
       }
 
       const botMessage: Message = {
-        id: `ast-${Date.now()}`,
+        id: createChatMsgId('ast'),
         role: 'assistant',
         text: data?.reply || 'I am currently unable to provide a response. Please try again.',
         timestamp: new Date(),
@@ -140,12 +134,12 @@ export function ChatWidget() {
       };
 
       setMessages((prev) => [...prev, botMessage]);
-    } catch (err: any) {
-      toast.error(err?.message || 'Signet Assistant is temporarily unavailable.');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Signet Assistant is temporarily unavailable.'));
       setMessages((prev) => [
         ...prev,
         {
-          id: `ast-err-${Date.now()}`,
+          id: createChatMsgId('ast-err'),
           role: 'assistant',
           text: "I am currently unable to reach the neural notary service. Please ask regarding Signet's Offer Verification, Consent Vault, or Offer Comparison features, and I will gladly guide you.",
           timestamp: new Date(),

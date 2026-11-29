@@ -20,7 +20,7 @@ import {
   FraudReportStatus,
   OfferRecord,
 } from '../../types/index.ts';
-import { formatDateTime, formatExactCurrency } from '../../utils/format.ts';
+import { formatDateTime, formatExactCurrency, getErrorMessage } from '../../utils/format.ts';
 
 const WORKFLOW_STATUSES: Array<'All' | FraudReportStatus> = [
   'All',
@@ -74,8 +74,8 @@ export function AdminFraudWorkflowPage() {
         }
         return list[0] || null;
       });
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load fraud reports');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load fraud reports'));
     } finally {
       setLoading(false);
     }
@@ -157,8 +157,8 @@ export function AdminFraudWorkflowPage() {
       toast.success(`Case updated to "${nextStatus}"`);
       setInternalNote('');
       await loadReports();
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to update fraud report');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to update fraud report'));
     } finally {
       setUpdating(false);
     }
@@ -199,8 +199,8 @@ export function AdminFraudWorkflowPage() {
       });
       toast.success('Entity blacklisted and logged on the audit trail');
       setBlacklistOpen(false);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not blacklist entity');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not blacklist entity'));
     } finally {
       setBlBusy(false);
     }
@@ -327,8 +327,10 @@ export function AdminFraudWorkflowPage() {
                           onClick={async () => {
                             try {
                               await api.downloadFraudEvidence(selected._id, idx, ef.originalName);
-                            } catch (err: any) {
-                              toast.error(err?.message || 'Could not download evidence file');
+                            } catch (err: unknown) {
+                              toast.error(
+                                getErrorMessage(err, 'Could not download evidence file')
+                              );
                             }
                           }}
                           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#B8913F]/45 hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"

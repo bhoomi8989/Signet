@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -13,7 +13,12 @@ import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { VerificationStamp } from '../../components/StatusStamp.tsx';
 import { api } from '../../services/api.ts';
 import { OfferStatus, VerificationQueueOffer } from '../../types/index.ts';
-import { formatDate, formatExactCurrency, getRiskMeta } from '../../utils/format.ts';
+import {
+  formatDate,
+  formatExactCurrency,
+  getErrorMessage,
+  getRiskMeta,
+} from '../../utils/format.ts';
 
 export function HRVerificationQueuePage() {
   const [statusFilter, setStatusFilter] = useState<OfferStatus>('Pending Verification');
@@ -41,8 +46,8 @@ export function HRVerificationQueuePage() {
         }
         return list[0] || null;
       });
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load verification queue');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load verification queue'));
     } finally {
       setLoading(false);
     }
@@ -97,8 +102,8 @@ export function HRVerificationQueuePage() {
       setRejectModalOpen(false);
       setRejectionReason('');
       await loadQueue(statusFilter);
-    } catch (err: any) {
-      toast.error(err?.message || 'Verification decision failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Verification decision failed'));
     } finally {
       setActionBusy(false);
     }

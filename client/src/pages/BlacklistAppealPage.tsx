@@ -6,6 +6,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { CornerFlourishes, SignetWaxSeal } from '../components/SignetLogo.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
+import { getErrorMessage } from '../utils/format.ts';
 
 export function BlacklistAppealPage() {
   const [searchParams] = useSearchParams();
@@ -42,8 +43,8 @@ export function BlacklistAppealPage() {
       const res = await api.submitAppealWithFiles(fd);
       setSubmittedAppealId(res.appeal?._id || 'SUBMITTED');
       toast.success('Formal blacklist appeal submitted for Placement Coordinator review');
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not submit blacklist appeal');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not submit blacklist appeal'));
     } finally {
       setSubmitting(false);
     }

@@ -1,17 +1,41 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertOctagon, Search, ShieldCheck } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DashboardLayout } from '../components/DashboardLayout.tsx';
 import { EmptyState } from '../components/EmptyState.tsx';
 import { DashboardSkeleton } from '../components/Skeleton.tsx';
+import { useDebounce } from '../hooks/useDebounce.ts';
 import { api } from '../services/api.ts';
 import { BlacklistRegistryItem } from '../types/index.ts';
 import { formatDate } from '../utils/format.ts';
+
+const BlacklistRow = memo(function BlacklistRow({ item }: { item: BlacklistRegistryItem }) {
+  return (
+    <tr>
+      <td className="py-3 px-4 font-semibold flex items-center gap-2">
+        <AlertOctagon className="w-4 h-4 text-[#7A1F2B] dark:text-[#E26D7B] shrink-0" />
+        {item.entityName}
+      </td>
+      <td className="py-3 px-4 capitalize text-xs">{item.targetType}</td>
+      <td className="py-3 px-4 font-stamp text-xs uppercase">
+        {item.reasonCategory.replace('_', ' ')}
+      </td>
+      <td className="py-3 px-4 capitalize text-xs">{item.durationType}</td>
+      <td className="py-3 px-4 text-xs">{formatDate(item.date)}</td>
+      <td className="py-3 px-4">
+        <span className="px-2 py-0.5 rounded border border-[#7A1F2B] text-[#7A1F2B] dark:text-[#E26D7B] font-stamp text-[10px] uppercase">
+          {item.status}
+        </span>
+      </td>
+    </tr>
+  );
+});
 
 export function BlacklistRegistryPage() {
   const [registry, setRegistry] = useState<BlacklistRegistryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [typeFilter, setTypeFilter] = useState('');
 
   const loadRegistry = useCallback(async () => {
@@ -19,8 +43,8 @@ export function BlacklistRegistryPage() {
     try {
       const res = await api.getBlacklistRegistry();
       setRegistry(res.registry || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load blacklist registry');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not load blacklist registry');
     } finally {
       setLoading(false);
     }
@@ -31,7 +55,7 @@ export function BlacklistRegistryPage() {
   }, [loadRegistry]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return registry.filter((item) => {
       if (typeFilter && item.targetType !== typeFilter) return false;
       if (!q) return true;
@@ -39,7 +63,7 @@ export function BlacklistRegistryPage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [registry, search, typeFilter]);
+  }, [registry, debouncedSearch, typeFilter]);
 
   return (
     <DashboardLayout
@@ -93,23 +117,7 @@ export function BlacklistRegistryPage() {
               </thead>
               <tbody className="divide-y divide-[#B8913F]/20">
                 {filtered.map((item, idx) => (
-                  <tr key={`${item.entityName}-${idx}`}>
-                    <td className="py-3 px-4 font-semibold flex items-center gap-2">
-                      <AlertOctagon className="w-4 h-4 text-[#7A1F2B] dark:text-[#E26D7B] shrink-0" />
-                      {item.entityName}
-                    </td>
-                    <td className="py-3 px-4 capitalize text-xs">{item.targetType}</td>
-                    <td className="py-3 px-4 font-stamp text-xs uppercase">
-                      {item.reasonCategory.replace('_', ' ')}
-                    </td>
-                    <td className="py-3 px-4 capitalize text-xs">{item.durationType}</td>
-                    <td className="py-3 px-4 text-xs">{formatDate(item.date)}</td>
-                    <td className="py-3 px-4">
-                      <span className="px-2 py-0.5 rounded border border-[#7A1F2B] text-[#7A1F2B] dark:text-[#E26D7B] font-stamp text-[10px] uppercase">
-                        {item.status}
-                      </span>
-                    </td>
-                  </tr>
+                  <BlacklistRow key={`${item.entityName}-${idx}`} item={item} />
                 ))}
               </tbody>
             </table>

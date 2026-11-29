@@ -1,31 +1,68 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Gavel, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { EmptyState } from '../../components/EmptyState.tsx';
 import { DashboardSkeleton } from '../../components/Skeleton.tsx';
+import { useDebounce } from '../../hooks/useDebounce.ts';
 import { api } from '../../services/api.ts';
 import { AuditLogItem } from '../../types/index.ts';
 import { formatDateTime } from '../../utils/format.ts';
 
 function extractReason(log: AuditLogItem): string {
-  const nv = log.newValue || {};
-  return (
-    nv.reason ||
-    nv.liftReason ||
-    nv.reviewNotes ||
-    nv.resolutionNotes ||
-    nv.rejectionReason ||
-    nv.verificationNotes ||
-    log.details ||
-    JSON.stringify(nv)
-  );
+  const nv = (log.newValue || {}) as Record<string, unknown>;
+  const candidate =
+    nv.reason ??
+    nv.liftReason ??
+    nv.reviewNotes ??
+    nv.resolutionNotes ??
+    nv.rejectionReason ??
+    nv.verificationNotes ??
+    log.details;
+
+  if (typeof candidate === 'string' && candidate.length > 0) {
+    return candidate;
+  }
+  return JSON.stringify(nv);
 }
+
+const DecisionCard = memo(function DecisionCard({ dec }: { dec: AuditLogItem }) {
+  return (
+    <div className="notary-card p-5 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <span className="font-stamp text-xs text-[#7A1F2B] dark:text-[#D4AF63] inline-flex items-center gap-1.5">
+            <Gavel className="w-3.5 h-3.5" />
+            #{dec.sequence} · {dec.action}
+          </span>
+          <h2 className="font-display text-lg font-bold mt-0.5">
+            {dec.targetType}: {dec.targetId}
+          </h2>
+        </div>
+        <span className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
+          {formatDateTime(dec.createdAt)}
+        </span>
+      </div>
+
+      <p className="text-sm text-[#1B2A41] dark:text-[#F5EFE0] bg-[#F5EFE0] dark:bg-[#15100C] p-3 rounded border border-[#B8913F]/25">
+        <strong>Reason / Outcome:</strong> {extractReason(dec)}
+      </p>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5568] dark:text-[#C7B99E]">
+        <span>
+          Decided by <strong>{dec.actorEmail}</strong> ({dec.actorRole.replace('_', ' ')})
+        </span>
+        <span className="font-mono">SHA {dec.hash.slice(0, 16)}…</span>
+      </div>
+    </div>
+  );
+});
 
 export function AdminDecisionsLogPage() {
   const [decisions, setDecisions] = useState<AuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [actionFilter, setActionFilter] = useState('');
 
   const loadDecisions = useCallback(async () => {
@@ -33,8 +70,8 @@ export function AdminDecisionsLogPage() {
     try {
       const res = await api.getDecisionsLog();
       setDecisions(res.decisions || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load governance decisions log');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not load governance decisions log');
     } finally {
       setLoading(false);
     }
@@ -45,7 +82,7 @@ export function AdminDecisionsLogPage() {
   }, [loadDecisions]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     return decisions.filter((d) => {
       if (actionFilter && d.action !== actionFilter) return false;
       if (!q) return true;
@@ -53,7 +90,7 @@ export function AdminDecisionsLogPage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [decisions, search, actionFilter]);
+  }, [decisions, debouncedSearch, actionFilter]);
 
   const actions = useMemo(
     () => Array.from(new Set(decisions.map((d) => d.action))).sort(),
@@ -103,33 +140,7 @@ export function AdminDecisionsLogPage() {
         ) : (
           <div className="space-y-3">
             {filtered.map((dec) => (
-              <div key={dec._id} className="notary-card p-5 space-y-2">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <span className="font-stamp text-xs text-[#7A1F2B] dark:text-[#D4AF63] inline-flex items-center gap-1.5">
-                      <Gavel className="w-3.5 h-3.5" />
-                      #{dec.sequence} · {dec.action}
-                    </span>
-                    <h2 className="font-display text-lg font-bold mt-0.5">
-                      {dec.targetType}: {dec.targetId}
-                    </h2>
-                  </div>
-                  <span className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
-                    {formatDateTime(dec.createdAt)}
-                  </span>
-                </div>
-
-                <p className="text-sm text-[#1B2A41] dark:text-[#F5EFE0] bg-[#F5EFE0] dark:bg-[#15100C] p-3 rounded border border-[#B8913F]/25">
-                  <strong>Reason / Outcome:</strong> {extractReason(dec)}
-                </p>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5568] dark:text-[#C7B99E]">
-                  <span>
-                    Decided by <strong>{dec.actorEmail}</strong> ({dec.actorRole.replace('_', ' ')})
-                  </span>
-                  <span className="font-mono">SHA {dec.hash.slice(0, 16)}…</span>
-                </div>
-              </div>
+              <DecisionCard key={dec._id} dec={dec} />
             ))}
           </div>
         )}

@@ -1,13 +1,16 @@
 import { parse } from 'csv-parse/sync';
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { Company } from '../models/Company.ts';
 import { ConsentGrant } from '../models/ConsentGrant.ts';
 import { Notification } from '../models/Notification.ts';
 import { IOffer, Offer } from '../models/Offer.ts';
 import { User } from '../models/User.ts';
+import { clearAnalyticsCache } from '../services/analyticsCache.ts';
 import { logAudit } from '../services/auditService.ts';
+import { evaluateHrOfferAccess } from '../services/consentService.ts';
 import { saveEncryptedDocument } from '../services/encryptionService.ts';
 import { appendLedgerBlock } from '../services/ledgerService.ts';
 import { generateOfficialOfferPdf } from '../services/pdfGeneratorService.ts';
@@ -20,6 +23,7 @@ import {
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
 import { toCsv } from '../utils/csvSafe.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 const bulkRowSchema = z.object({
   candidateName: z.string().min(2).max(120),
@@ -41,7 +45,10 @@ export const confirmBulkSchema = z.object({
   rows: z.array(bulkRowSchema).min(1).max(200),
 });
 
-function computeCompanyMatchScore(offer: IOffer, companyDomain?: string): number {
+function computeCompanyMatchScore(
+  offer: Pick<IOffer, 'companyId' | 'authenticityChecks' | 'senderEmail' | 'fraudRiskScore'>,
+  companyDomain?: string
+): number {
   let score = 40;
   if (offer.companyId) score += 20;
   if (offer.authenticityChecks?.ocrConsistency) score += 15;
@@ -58,6 +65,11 @@ function computeCompanyMatchScore(offer: IOffer, companyDomain?: string): number
 
 export const getVerificationQueue = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.user!;
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const filter: Record<string, unknown> = {
     source: 'candidate_uploaded',
   };
@@ -82,9 +94,13 @@ export const getVerificationQueue = asyncHandler(async (req: Request, res: Respo
     ];
   }
 
-  const offers = await Offer.find(filter).sort({ createdAt: -1 });
+  const offers = await Offer.find(filter)
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   const queue = offers.map((offer) => ({
-    ...offer.toObject(),
+    ...offer,
     companyMatchScore: computeCompanyMatchScore(offer, companyDomain),
   }));
 
@@ -124,7 +140,7 @@ export const checkCandidateOtherOffers = asyncHandler(async (req: Request, res: 
     });
   }
 
-  const offers = await Offer.find({ candidateEmail }).sort({ createdAt: -1 });
+  const offers = await Offer.find({ candidateEmail }).sort({ createdAt: -1 }).limit(100).lean();
   const activeGrants = await ConsentGrant.find({
     grantedToUserId: actor._id,
     status: 'active',
@@ -134,10 +150,10 @@ export const checkCandidateOtherOffers = asyncHandler(async (req: Request, res: 
 
   const results = [];
   for (const off of offers) {
-    const isSameCompany =
-      actor.companyId && off.companyId && String(actor.companyId) === String(off.companyId);
+    const grant = grantMap.get(String(off._id));
+    const access = evaluateHrOfferAccess(off, actor, grant);
 
-    if (isSameCompany) {
+    if (access.sameCompany) {
       results.push({
         offerId: off.offerId,
         hasConsent: true,
@@ -153,15 +169,7 @@ export const checkCandidateOtherOffers = asyncHandler(async (req: Request, res: 
       continue;
     }
 
-    const grant = grantMap.get(String(off._id));
-    const settings = off.consentSettings;
-    const modePermits =
-      settings?.mode === 'all_verified_hr' ||
-      (settings?.mode === 'specific_company' &&
-        actor.companyId &&
-        settings.allowedCompanyIds.some((cid) => String(cid) === String(actor.companyId)));
-
-    if (!grant && !modePermits) {
+    if (!access.permitted) {
       results.push({
         offerId: off.offerId,
         hasConsent: false,
@@ -172,17 +180,7 @@ export const checkCandidateOtherOffers = asyncHandler(async (req: Request, res: 
       continue;
     }
 
-    const showCompany = grant
-      ? true
-      : Boolean(settings?.visibility?.company ?? true);
-    const showRole = grant
-      ? true
-      : Boolean(settings?.visibility?.role ?? true);
-    const showCtc = grant
-      ? grant.scope.includes('compensation_details') || grant.scope.includes('full_profile')
-      : Boolean(settings?.visibility?.ctcBreakdown);
-
-    if (showCtc) {
+    if (access.canSeeComp) {
       await logAudit({
         action: 'COMPENSATION_VIEWED',
         actorId: actor._id,
@@ -201,13 +199,13 @@ export const checkCandidateOtherOffers = asyncHandler(async (req: Request, res: 
       sameCompany: false,
       status: off.status,
       candidateStatus: off.candidateStatus,
-      companyName: showCompany ? off.companyName : 'Withheld by candidate',
-      role: showRole ? off.role : 'Withheld by candidate',
-      ctc: showCtc ? off.ctc : null,
-      fixedPay: showCtc ? off.fixedPay : null,
-      variablePay: showCtc ? off.variablePay : null,
-      compensationRedacted: !showCtc,
-      canRequestConsent: !showCtc,
+      companyName: access.canSeeCompany ? off.companyName : 'Withheld by candidate',
+      role: access.canSeeRole ? off.role : 'Withheld by candidate',
+      ctc: access.canSeeComp ? off.ctc : null,
+      fixedPay: access.canSeeComp ? off.fixedPay : null,
+      variablePay: access.canSeeComp ? off.variablePay : null,
+      compensationRedacted: !access.canSeeComp,
+      canRequestConsent: !access.canSeeComp,
     });
   }
 
@@ -319,7 +317,7 @@ export const confirmBulkOffersCsv = asyncHandler(async (req: Request, res: Respo
   const ip = extractClientIp(req);
   const { rows } = confirmBulkSchema.parse(req.body);
 
-  const company = actor.companyId ? await Company.findById(actor.companyId) : null;
+  const company = actor.companyId ? await Company.findById(actor.companyId).lean() : null;
   if (!company) {
     throw new AppError('Issuing HR/Admin must belong to a registered company', 400, 'NO_COMPANY');
   }
@@ -381,7 +379,7 @@ export const confirmBulkOffersCsv = asyncHandler(async (req: Request, res: Respo
     });
 
     const isVerified = Boolean(company.isVerified && risk.fraudRiskScore < 40);
-    const candidateUser = await User.findOne({ email: row.candidateEmail.toLowerCase() });
+    const candidateUser = await User.findOne({ email: row.candidateEmail.toLowerCase() }).lean();
 
     let digitalSignature;
     if (isVerified) {
@@ -493,6 +491,8 @@ export const confirmBulkOffersCsv = asyncHandler(async (req: Request, res: Respo
     },
   });
 
+  clearAnalyticsCache();
+
   res.status(201).json({
     success: true,
     createdCount: createdOffers.length,
@@ -530,12 +530,13 @@ export const listCompanyRecords = asyncHandler(async (req: Request, res: Respons
     ];
   }
 
-  const page = Math.max(1, Number(req.query.page || 1));
-  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
-  const skip = (page - 1) * limit;
+  const { page, limit, skip } = parsePagination(req.query, {
+    defaultLimit: 20,
+    maxLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+  });
 
   const [records, total] = await Promise.all([
-    Offer.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
+    Offer.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     Offer.countDocuments(filter),
   ]);
 

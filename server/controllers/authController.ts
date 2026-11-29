@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { env } from '../config/env.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { Company } from '../models/Company.ts';
@@ -10,6 +11,7 @@ import { User, UserRole } from '../models/User.ts';
 import { logAudit } from '../services/auditService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 export const registerSchema = z.object({
   name: z.string().min(2).max(120),
@@ -63,7 +65,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
   const data = req.body as z.infer<typeof registerSchema>;
   const ip = extractClientIp(req);
 
-  const existing = await User.findOne({ email: data.email });
+  const existing = await User.findOne({ email: data.email }).lean();
   if (existing) {
     throw new AppError('An account with this email already exists', 409, 'EMAIL_EXISTS');
   }
@@ -79,7 +81,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
         'COMPANY_REQUIRED'
       );
     }
-    const company = await Company.findById(data.companyId);
+    const company = await Company.findById(data.companyId).lean();
     if (!company) {
       throw new AppError('Selected company not found', 404, 'COMPANY_NOT_FOUND');
     }
@@ -95,7 +97,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
     hrVerificationStatus = 'pending';
   } else if (data.role === 'company_admin') {
     if (data.companyId) {
-      const company = await Company.findById(data.companyId);
+      const company = await Company.findById(data.companyId).lean();
       if (!company) {
         throw new AppError('Selected company not found', 404, 'COMPANY_NOT_FOUND');
       }
@@ -115,7 +117,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
         .replace(/^-|-$/g, '');
       const existingCompany = await Company.findOne({
         $or: [{ slug }, { domain: data.companyDomain.toLowerCase() }],
-      });
+      }).lean();
       if (existingCompany) {
         resolvedCompanyId = String(existingCompany._id);
       } else {
@@ -271,7 +273,9 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const getMe = asyncHandler(async (req: Request, res: Response) => {
-  const user = await User.findById(req.user!._id).populate('companyId', 'name domain isVerified verificationStatus isBlacklisted');
+  const user = await User.findById(req.user!._id)
+    .populate('companyId', 'name domain isVerified verificationStatus isBlacklisted')
+    .lean();
   res.json({
     success: true,
     user,
@@ -287,9 +291,17 @@ export const listPendingHR = asyncHandler(async (req: Request, res: Response) =>
     filter.companyId = req.user!.companyId;
   }
 
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const hrUsers = await User.find(filter)
     .populate('companyId', 'name domain isVerified')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
 
   res.json({
     success: true,

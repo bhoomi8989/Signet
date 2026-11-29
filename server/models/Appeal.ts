@@ -41,7 +41,7 @@ const AppealSchema = new Schema<IAppeal>(
     },
     appellantUserId: { type: Schema.Types.ObjectId, ref: 'User' },
     appellantCompanyId: { type: Schema.Types.ObjectId, ref: 'Company' },
-    appellantEmail: { type: String, required: true, lowercase: true, trim: true },
+    appellantEmail: { type: String, required: true, lowercase: true, trim: true, index: true },
     reason: { type: String, required: true, trim: true, maxlength: 1500 },
     supportingDetails: { type: String, trim: true, maxlength: 3000 },
     evidenceFiles: [AppealEvidenceSchema],
@@ -57,5 +57,7 @@ const AppealSchema = new Schema<IAppeal>(
   },
   { timestamps: true }
 );
+
+AppealSchema.index({ status: 1, createdAt: -1 });
 
 export const Appeal = mongoose.model<IAppeal>('Appeal', AppealSchema);

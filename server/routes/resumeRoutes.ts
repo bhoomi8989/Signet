@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { FILE_LIMITS } from '../config/constants.ts';
 import {
   uploadResume,
   getMyResume,
@@ -8,13 +9,14 @@ import {
   downloadCandidateResume,
 } from '../controllers/resumeController.ts';
 import { authorize, protect, requireVerifiedHR } from '../middleware/auth.ts';
+import { AppError } from '../utils/AppError.ts';
 
 const router = Router();
 
 // Multer upload config (max 5MB, PDF/DOCX)
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: FILE_LIMITS.MAX_DOCUMENT_BYTES },
   fileFilter: (_req, file, cb) => {
     const ext = file.originalname.toLowerCase();
     if (
@@ -25,7 +27,7 @@ const upload = multer({
     ) {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF and DOCX resume documents are allowed.'));
+      cb(new AppError('Only PDF and DOCX resume documents are allowed.', 400, 'INVALID_FILE_TYPE'));
     }
   },
 });

@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { ConsentGrant, ConsentScope } from '../models/ConsentGrant.ts';
 import { ConsentRequest } from '../models/ConsentRequest.ts';
@@ -9,6 +11,7 @@ import { User } from '../models/User.ts';
 import { logAudit } from '../services/auditService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 const scopeEnum = z.enum([
   'basic_verification',
@@ -56,6 +59,13 @@ async function resolveOffer(idOrCode: string) {
     : Offer.findOne({ offerId: idOrCode.toUpperCase() });
 }
 
+async function resolveOfferLean(idOrCode: string) {
+  const isObjectId = /^[0-9a-fA-F]{24}$/.test(idOrCode);
+  return isObjectId
+    ? Offer.findById(idOrCode).lean()
+    : Offer.findOne({ offerId: idOrCode.toUpperCase() }).lean();
+}
+
 export const updateOfferConsentSettings = asyncHandler(async (req: Request, res: Response) => {
   const { offerId } = req.params;
   const data = req.body as z.infer<typeof updateOfferConsentSettingsSchema>;
@@ -77,7 +87,7 @@ export const updateOfferConsentSettings = asyncHandler(async (req: Request, res:
   const prevSettings = offer.consentSettings;
   offer.consentSettings = {
     mode: data.mode,
-    allowedCompanyIds: data.allowedCompanyIds as any,
+    allowedCompanyIds: data.allowedCompanyIds.map((id) => new mongoose.Types.ObjectId(id)),
     visibility: data.visibility,
     updatedAt: new Date(),
   };
@@ -176,11 +186,19 @@ export const listConsentRequests = asyncHandler(async (req: Request, res: Respon
     filter.requesterId = req.user!._id;
   }
 
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const requests = await ConsentRequest.find(filter)
     .populate('offerId', 'offerId companyName role status')
     .populate('requesterId', 'name email role')
     .populate('requesterCompanyId', 'name domain')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
 
   res.json({
     success: true,
@@ -285,7 +303,7 @@ export const grantConsent = asyncHandler(async (req: Request, res: Response) => 
   const data = req.body as z.infer<typeof createDirectConsentGrantSchema>;
   const ip = extractClientIp(req);
 
-  const offer = await resolveOffer(data.offerId);
+  const offer = await resolveOfferLean(data.offerId);
   if (!offer) {
     throw new AppError('Offer not found', 404, 'OFFER_NOT_FOUND');
   }
@@ -298,7 +316,7 @@ export const grantConsent = asyncHandler(async (req: Request, res: Response) => 
     throw new AppError('Only the candidate owner can grant consent for this offer', 403, 'FORBIDDEN');
   }
 
-  const targetUser = await User.findById(data.grantedToUserId);
+  const targetUser = await User.findById(data.grantedToUserId).lean();
   if (!targetUser) {
     throw new AppError('Recipient user not found', 404, 'USER_NOT_FOUND');
   }
@@ -356,11 +374,19 @@ export const listConsentGrants = asyncHandler(async (req: Request, res: Response
     filter.grantedToUserId = req.user!._id;
   }
 
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const grants = await ConsentGrant.find(filter)
     .populate('offerId', 'offerId companyName role status')
     .populate('grantedToUserId', 'name email role')
     .populate('grantedToCompanyId', 'name domain')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
 
   res.json({
     success: true,

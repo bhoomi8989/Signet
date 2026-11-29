@@ -18,7 +18,7 @@ import { VerificationStamp } from '../../components/StatusStamp.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { ApiError, api } from '../../services/api.ts';
 import { DuplicateFlag, OfferRecord } from '../../types/index.ts';
-import { getRiskMeta } from '../../utils/format.ts';
+import { getErrorMessage, getRiskMeta } from '../../utils/format.ts';
 
 function defaultDatePlusDays(days: number): string {
   const d = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
@@ -85,14 +85,16 @@ export function CandidateUploadOfferPage() {
       if (p.offerIdFound) setRequestedOfferId(p.offerIdFound);
 
       setOcrMeta({
-        engine: p.engine,
-        confidence: p.confidence,
+        engine: p.engine || 'tesseract',
+        confidence: p.confidence ?? 0,
         rawTextSnippet: p.rawTextSnippet || '',
-        sha256Hash: p.sha256Hash,
+        sha256Hash: p.sha256Hash || '',
       });
       toast.success('OCR pre-filled offer fields — please verify values before submitting');
-    } catch (err: any) {
-      toast.error(err?.message || 'OCR pre-fill could not read document; please fill manually');
+    } catch (err: unknown) {
+      toast.error(
+        getErrorMessage(err, 'OCR pre-fill could not read document; please fill manually')
+      );
     } finally {
       setOcrRunning(false);
     }
@@ -149,15 +151,16 @@ export function CandidateUploadOfferPage() {
       const res = await api.submitOffer(fd);
       setSubmittedOffer(res.offer);
       toast.success(`Offer ${res.offer.offerId} encrypted & scored!`);
-    } catch (err: any) {
+    } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'DUPLICATE_OFFER') {
+        const details = err.details as { matchingRecords?: DuplicateFlag[] } | undefined;
         setDuplicateAlert({
           message: err.message,
-          records: err.details?.matchingRecords || [],
+          records: details?.matchingRecords || [],
         });
         toast.error('Duplicate offer detected and blocked');
       } else {
-        toast.error(err?.message || 'Offer submission failed');
+        toast.error(getErrorMessage(err, 'Offer submission failed'));
       }
     } finally {
       setSubmitting(false);
@@ -341,7 +344,9 @@ export function CandidateUploadOfferPage() {
                 <select
                   id="up-type"
                   value={employmentType}
-                  onChange={(e) => setEmploymentType(e.target.value as any)}
+                  onChange={(e) =>
+                    setEmploymentType(e.target.value as OfferRecord['employmentType'])
+                  }
                   className="w-full px-3.5 py-2 rounded border border-[#B8913F]/50 bg-[#F5EFE0] dark:bg-[#15100C] text-sm"
                 >
                   <option value="Full-Time">Full-Time</option>

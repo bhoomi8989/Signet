@@ -1,13 +1,44 @@
+import {
+  AdminSummary,
+  AnalyticsOverview,
+  AppealItem,
+  AuditLogItem,
+  BlacklistEntryItem,
+  BlacklistRegistryItem,
+  BulkCsvRow,
+  BulkPreviewResult,
+  CandidateOtherOfferResult,
+  CompanySummary,
+  ComparedOfferItem,
+  ConsentGrantItem,
+  ConsentRequestItem,
+  FraudReportItem,
+  HRMemberItem,
+  HrReadyResumeItem,
+  IntegrityCheckResult,
+  LedgerBlockItem,
+  MarketBenchmarkItem,
+  NotificationItem,
+  OcrPrefillData,
+  OfferConsentSettings,
+  OfferRecord,
+  PublicVerificationResult,
+  ResumeRecord,
+  SuppressedBenchmarkItem,
+  UserProfile,
+  VerificationQueueOffer,
+} from '../types/index.ts';
+
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code: string;
-  public readonly details?: Record<string, any>;
+  public readonly details?: Record<string, unknown>;
 
   constructor(
     message: string,
     status = 500,
     code = 'API_ERROR',
-    details?: Record<string, any>
+    details?: Record<string, unknown>
   ) {
     super(message);
     this.status = status;
@@ -40,40 +71,65 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   unauthorizedHandler = handler;
 }
 
+const inFlightGetRequests = new Map<string, Promise<unknown>>();
+
 async function request<T>(
   path: string,
   options: RequestInit & { skipAuthRedirect?: boolean } = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (inMemoryJwtToken && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${inMemoryJwtToken}`);
-  }
-  if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
+  const method = (options.method || 'GET').toUpperCase();
+  const fullUrl = apiUrl(path);
+  const canDedupe = method === 'GET' && !options.signal;
+  const dedupeKey = `${inMemoryJwtToken || ''}:${fullUrl}`;
 
-  const res = await fetch(apiUrl(path), {
-    ...options,
-    headers,
-  });
-
-  const contentType = res.headers.get('content-type') || '';
-  const isJson = contentType.includes('application/json');
-  const payload = isJson ? await res.json() : null;
-
-  if (!res.ok) {
-    if (res.status === 401 && !options.skipAuthRedirect && unauthorizedHandler) {
-      unauthorizedHandler();
+  if (canDedupe) {
+    const existing = inFlightGetRequests.get(dedupeKey);
+    if (existing) {
+      return existing as Promise<T>;
     }
-    throw new ApiError(
-      payload?.message || `Request failed with status ${res.status}`,
-      res.status,
-      payload?.code || 'REQUEST_FAILED',
-      payload?.details
-    );
   }
 
-  return payload as T;
+  const exec = (async (): Promise<T> => {
+    const headers = new Headers(options.headers || {});
+    if (inMemoryJwtToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${inMemoryJwtToken}`);
+    }
+    if (options.body && !(options.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+
+    const res = await fetch(fullUrl, {
+      ...options,
+      headers,
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const payload = isJson ? await res.json() : null;
+
+    if (!res.ok) {
+      if (res.status === 401 && !options.skipAuthRedirect && unauthorizedHandler) {
+        unauthorizedHandler();
+      }
+      throw new ApiError(
+        payload?.message || `Request failed with status ${res.status}`,
+        res.status,
+        payload?.code || 'REQUEST_FAILED',
+        payload?.details
+      );
+    }
+
+    return payload as T;
+  })();
+
+  if (canDedupe) {
+    inFlightGetRequests.set(dedupeKey, exec);
+    exec.finally(() => {
+      inFlightGetRequests.delete(dedupeKey);
+    });
+  }
+
+  return exec;
 }
 
 async function downloadBlob(path: string, fallbackFilename: string): Promise<void> {
@@ -109,26 +165,26 @@ export const api = {
   // Public & Health
   health: () => request<{ success: boolean; rsaKeyId: string; dbMode: string }>('/api/health'),
   publicVerifyOffer: (offerId: string) =>
-    request<{ success: boolean; valid: boolean; verification: any }>(
+    request<{ success: boolean; valid: boolean; verification: PublicVerificationResult }>(
       `/api/offers/public/verify/${encodeURIComponent(offerId)}`,
       { skipAuthRedirect: true }
     ),
-  publicLedger: () => request<{ success: boolean; count: number; blocks: any[] }>('/api/ledger'),
-  verifyLedgerChain: () => request<{ success: boolean; integrity: any }>('/api/ledger/verify'),
+  publicLedger: () => request<{ success: boolean; count: number; blocks: LedgerBlockItem[] }>('/api/ledger'),
+  verifyLedgerChain: () => request<{ success: boolean; integrity: IntegrityCheckResult }>('/api/ledger/verify'),
   listCompanies: (params?: { verified?: boolean }) =>
-    request<{ success: boolean; companies: any[] }>(
+    request<{ success: boolean; companies: CompanySummary[] }>(
       `/api/companies${params?.verified ? '?verified=true' : ''}`
     ),
 
   // Auth
   login: (email: string, password: string) =>
-    request<{ success: boolean; token: string; user: any }>('/api/auth/login', {
+    request<{ success: boolean; token: string; user: UserProfile }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
       skipAuthRedirect: true,
     }),
   register: (body: Record<string, unknown>) =>
-    request<{ success: boolean; message: string; token: string; user: any }>(
+    request<{ success: boolean; message: string; token: string; user: UserProfile }>(
       '/api/auth/register',
       {
         method: 'POST',
@@ -136,39 +192,39 @@ export const api = {
         skipAuthRedirect: true,
       }
     ),
-  getMe: () => request<{ success: boolean; user: any }>('/api/auth/me'),
+  getMe: () => request<{ success: boolean; user: UserProfile }>('/api/auth/me'),
 
   // Appeals (available without login for blacklisted users)
   submitAppeal: (body: { blacklistEntryId?: string; email: string; reason: string; supportingDetails?: string }) =>
-    request<{ success: boolean; appeal: any }>('/api/appeals', {
+    request<{ success: boolean; appeal: AppealItem }>('/api/appeals', {
       method: 'POST',
       body: JSON.stringify(body),
       skipAuthRedirect: true,
     }),
 
   // Candidate Profile & Resume
-  getCandidateProfile: () => request<{ success: boolean; profile: any }>('/api/candidate/profile'),
+  getCandidateProfile: () => request<{ success: boolean; profile: UserProfile }>('/api/candidate/profile'),
   updateCandidateProfile: (formOrBody: FormData | Record<string, unknown>) =>
-    request<{ success: boolean; profile: any }>('/api/candidate/profile', {
+    request<{ success: boolean; profile: UserProfile }>('/api/candidate/profile', {
       method: 'PUT',
       body: formOrBody instanceof FormData ? formOrBody : JSON.stringify(formOrBody),
     }),
   downloadResume: () => downloadBlob('/api/candidate/resume', 'resume.pdf'),
 
   // Offers
-  getMyOffers: () => request<{ success: boolean; count: number; offers: any[] }>('/api/candidate/offers'),
+  getMyOffers: () => request<{ success: boolean; count: number; offers: OfferRecord[] }>('/api/candidate/offers'),
   getOfferById: (idOrCode: string) =>
-    request<{ success: boolean; offer: any }>(`/api/offers/${encodeURIComponent(idOrCode)}`),
+    request<{ success: boolean; offer: OfferRecord }>(`/api/offers/${encodeURIComponent(idOrCode)}`),
   ocrPrefill: (file: File) => {
     const fd = new FormData();
     fd.append('document', file);
-    return request<{ success: boolean; prefill: any }>('/api/offers/ocr-prefill', {
+    return request<{ success: boolean; prefill: OcrPrefillData }>('/api/offers/ocr-prefill', {
       method: 'POST',
       body: fd,
     });
   },
   submitOffer: (formData: FormData) =>
-    request<{ success: boolean; offer: any }>('/api/offers', {
+    request<{ success: boolean; offer: OfferRecord }>('/api/offers', {
       method: 'POST',
       body: formData,
     }),
@@ -177,7 +233,7 @@ export const api = {
     candidateStatus: 'Offered' | 'Accepted' | 'Declined' | 'Withdrawn' | 'Joined',
     note?: string
   ) =>
-    request<{ success: boolean; offer: any }>(
+    request<{ success: boolean; offer: OfferRecord }>(
       `/api/offers/${encodeURIComponent(idOrCode)}/candidate-status`,
       {
         method: 'PATCH',
@@ -233,7 +289,7 @@ export const api = {
     };
   },
   issueOfficialOffer: (body: Record<string, unknown>) =>
-    request<{ success: boolean; offer: any }>('/api/offers', {
+    request<{ success: boolean; offer: OfferRecord }>('/api/offers', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -242,7 +298,7 @@ export const api = {
     status: 'Verified' | 'Rejected',
     rejectionReason?: string
   ) =>
-    request<{ success: boolean; offer: any }>(
+    request<{ success: boolean; offer: OfferRecord }>(
       `/api/offers/${encodeURIComponent(idOrCode)}/status`,
       {
         method: 'PATCH',
@@ -252,11 +308,11 @@ export const api = {
 
   // HR Endpoints
   getVerificationQueue: (status?: string) =>
-    request<{ success: boolean; count: number; queue: any[] }>(
+    request<{ success: boolean; count: number; queue: VerificationQueueOffer[] }>(
       `/api/hr/verification-queue${status ? `?status=${encodeURIComponent(status)}` : ''}`
     ),
   checkCandidateOtherOffers: (query: string) =>
-    request<{ success: boolean; candidateEmail: string | null; count: number; offers: any[] }>(
+    request<{ success: boolean; candidateEmail: string | null; count: number; offers: CandidateOtherOfferResult[] }>(
       `/api/hr/candidate-offers?query=${encodeURIComponent(query)}`
     ),
   listCompanyRecords: (params: {
@@ -281,7 +337,7 @@ export const api = {
       limit: number;
       total: number;
       totalPages: number;
-      records: any[];
+      records: OfferRecord[];
     }>(`/api/hr/records${query ? `?${query}` : ''}`);
   },
   exportCompanyRecordsCsv: () =>
@@ -290,22 +346,22 @@ export const api = {
     if (payload instanceof File) {
       const fd = new FormData();
       fd.append('csv', payload);
-      return request<{ success: boolean } & Record<string, any>>('/api/hr/offers/bulk/preview', {
+      return request<{ success: boolean } & BulkPreviewResult>('/api/hr/offers/bulk/preview', {
         method: 'POST',
         body: fd,
       });
     }
-    return request<{ success: boolean } & Record<string, any>>('/api/hr/offers/bulk/preview', {
+    return request<{ success: boolean } & BulkPreviewResult>('/api/hr/offers/bulk/preview', {
       method: 'POST',
       body: JSON.stringify({ csvText: payload }),
     });
   },
-  confirmBulkOffersCsv: (rows: any[]) =>
+  confirmBulkOffersCsv: (rows: BulkCsvRow[]) =>
     request<{
       success: boolean;
       createdCount: number;
       skippedCount: number;
-      offers: any[];
+      offers: OfferRecord[];
       skipped: Array<{ candidateEmail: string; reason: string }>;
     }>('/api/hr/offers/bulk/confirm', {
       method: 'POST',
@@ -314,18 +370,18 @@ export const api = {
 
   // Company Admin Endpoints
   getCompanyById: (id: string) =>
-    request<{ success: boolean; company: any }>(`/api/companies/${encodeURIComponent(id)}`),
+    request<{ success: boolean; company: CompanySummary }>(`/api/companies/${encodeURIComponent(id)}`),
   updateCompanyProfile: (id: string, body: Record<string, unknown>) =>
-    request<{ success: boolean; company: any }>(`/api/companies/${encodeURIComponent(id)}`, {
+    request<{ success: boolean; company: CompanySummary }>(`/api/companies/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
   listHRMembers: (status?: string) =>
-    request<{ success: boolean; count: number; users: any[] }>(
+    request<{ success: boolean; count: number; users: HRMemberItem[] }>(
       `/api/auth/hr${status ? `?status=${encodeURIComponent(status)}` : ''}`
     ),
   verifyHRMember: (userId: string, status: 'approved' | 'rejected') =>
-    request<{ success: boolean; message: string; user: any }>(
+    request<{ success: boolean; message: string; user: HRMemberItem }>(
       `/api/auth/hr/${encodeURIComponent(userId)}/verify`,
       {
         method: 'PATCH',
@@ -335,14 +391,14 @@ export const api = {
 
   // Ledger Detail
   getLedgerBlockDetail: (indexOrHash: string | number) =>
-    request<{ success: boolean; block: any }>(
+    request<{ success: boolean; block: LedgerBlockItem }>(
       `/api/ledger/${encodeURIComponent(String(indexOrHash))}`,
       { skipAuthRedirect: true }
     ),
 
   // Consent
   requestConsent: (body: { offerId: string; requestedScope: string[]; reason: string }) =>
-    request<{ success: boolean; consentRequest: any }>('/api/consent/requests', {
+    request<{ success: boolean; consentRequest: ConsentRequestItem }>('/api/consent/requests', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -360,7 +416,7 @@ export const api = {
       };
     }
   ) =>
-    request<{ success: boolean; offerId: string; consentSettings: any }>(
+    request<{ success: boolean; offerId: string; consentSettings: OfferConsentSettings }>(
       `/api/consent/offers/${encodeURIComponent(offerId)}/settings`,
       {
         method: 'PUT',
@@ -368,29 +424,29 @@ export const api = {
       }
     ),
   listConsentRequests: () =>
-    request<{ success: boolean; requests: any[] }>('/api/consent/requests'),
+    request<{ success: boolean; requests: ConsentRequestItem[] }>('/api/consent/requests'),
   respondConsentRequest: (
     requestId: string,
     decision: 'approved' | 'rejected',
     grantedScope?: string[]
   ) =>
-    request<{ success: boolean; consentRequest: any; grant: any }>(
+    request<{ success: boolean; consentRequest: ConsentRequestItem; grant: ConsentGrantItem | null }>(
       `/api/consent/requests/${encodeURIComponent(requestId)}/respond`,
       {
         method: 'PATCH',
         body: JSON.stringify({ decision, grantedScope }),
       }
     ),
-  listConsentGrants: () => request<{ success: boolean; grants: any[] }>('/api/consent/grants'),
+  listConsentGrants: () => request<{ success: boolean; grants: ConsentGrantItem[] }>('/api/consent/grants'),
   revokeConsentGrant: (grantId: string) =>
-    request<{ success: boolean; grant: any }>(
+    request<{ success: boolean; grant: ConsentGrantItem }>(
       `/api/consent/grants/${encodeURIComponent(grantId)}/revoke`,
       { method: 'PATCH' }
     ),
 
   // Notifications
   listNotifications: () =>
-    request<{ success: boolean; unreadCount: number; notifications: any[] }>('/api/notifications'),
+    request<{ success: boolean; unreadCount: number; notifications: NotificationItem[] }>('/api/notifications'),
   unreadNotificationCount: () =>
     request<{ success: boolean; unreadCount: number }>('/api/notifications/unread-count'),
   markNotificationRead: (id: string) =>
@@ -413,20 +469,20 @@ export const api = {
     if (params?.startDate) qs.set('startDate', params.startDate);
     if (params?.endDate) qs.set('endDate', params.endDate);
     const q = qs.toString();
-    return request<{ success: boolean; overview: any }>(
+    return request<{ success: boolean; overview: AnalyticsOverview }>(
       `/api/analytics/overview${q ? `?${q}` : ''}`
     );
   },
   compareOffers: (offerIds: string[]) =>
-    request<{ success: boolean; bestValueOfferId: string; offers: any[] }>(
+    request<{ success: boolean; bestValueOfferId: string; offers: ComparedOfferItem[] }>(
       `/api/analytics/compare?offerIds=${encodeURIComponent(offerIds.join(','))}`
     ),
   getBenchmarks: () =>
     request<{
       success: boolean;
       kAnonymityMinimum: number;
-      benchmarks: any[];
-      suppressedRoles?: Array<{ role: string; sampleSize: number; message: string }>;
+      benchmarks: MarketBenchmarkItem[];
+      suppressedRoles?: SuppressedBenchmarkItem[];
     }>('/api/analytics/benchmarks'),
   getAdminSummary: (params?: {
     companyId?: string;
@@ -440,7 +496,7 @@ export const api = {
     if (params?.startDate) qs.set('startDate', params.startDate);
     if (params?.endDate) qs.set('endDate', params.endDate);
     const q = qs.toString();
-    return request<{ success: boolean; summary: any }>(
+    return request<{ success: boolean; summary: AdminSummary }>(
       `/api/analytics/admin-summary${q ? `?${q}` : ''}`
     );
   },
@@ -465,7 +521,7 @@ export const api = {
     verificationStatus: 'verified' | 'rejected',
     verificationNotes?: string
   ) =>
-    request<{ success: boolean; company: any }>(
+    request<{ success: boolean; company: CompanySummary }>(
       `/api/companies/${encodeURIComponent(companyId)}/verify`,
       {
         method: 'PATCH',
@@ -484,14 +540,14 @@ export const api = {
     if (params?.actorRole) qs.set('actorRole', params.actorRole);
     if (params?.limit) qs.set('limit', String(params.limit));
     const q = qs.toString();
-    return request<{ success: boolean; count: number; logs: any[] }>(
+    return request<{ success: boolean; count: number; logs: AuditLogItem[] }>(
       `/api/audit${q ? `?${q}` : ''}`
     );
   },
   checkAuditIntegrity: () =>
-    request<{ success: boolean; statusText: string; integrity: any }>('/api/audit/verify'),
+    request<{ success: boolean; statusText: string; integrity: IntegrityCheckResult }>('/api/audit/verify'),
   getDecisionsLog: () =>
-    request<{ success: boolean; count: number; decisions: any[] }>('/api/admin/decisions-log'),
+    request<{ success: boolean; count: number; decisions: AuditLogItem[] }>('/api/admin/decisions-log'),
   triggerExpireOffers: () =>
     request<{ success: boolean; expiredCount: number }>('/api/admin/expire-offers', {
       method: 'POST',
@@ -499,12 +555,12 @@ export const api = {
 
   // Fraud Reporting & Investigation
   createFraudReport: (formData: FormData) =>
-    request<{ success: boolean; report: any }>('/api/fraud-reports', {
+    request<{ success: boolean; report: FraudReportItem }>('/api/fraud-reports', {
       method: 'POST',
       body: formData,
     }),
   listFraudReports: (status?: string) =>
-    request<{ success: boolean; count: number; reports: any[] }>(
+    request<{ success: boolean; count: number; reports: FraudReportItem[] }>(
       `/api/fraud-reports${status ? `?status=${encodeURIComponent(status)}` : ''}`
     ),
   downloadFraudEvidence: (reportId: string, fileIndex: number, filename: string) =>
@@ -513,7 +569,7 @@ export const api = {
       filename
     ),
   provideFraudEvidence: (reportId: string, formData: FormData) =>
-    request<{ success: boolean; report: any }>(
+    request<{ success: boolean; report: FraudReportItem }>(
       `/api/fraud-reports/${encodeURIComponent(reportId)}/provide-evidence`,
       {
         method: 'POST',
@@ -529,7 +585,7 @@ export const api = {
       requestedInfoMessage?: string;
     }
   ) =>
-    request<{ success: boolean; report: any }>(
+    request<{ success: boolean; report: FraudReportItem }>(
       `/api/fraud-reports/${encodeURIComponent(reportId)}`,
       {
         method: 'PATCH',
@@ -539,9 +595,9 @@ export const api = {
 
   // Blacklist & Appeals
   getBlacklistRegistry: () =>
-    request<{ success: boolean; count: number; registry: any[] }>('/api/blacklist/registry'),
+    request<{ success: boolean; count: number; registry: BlacklistRegistryItem[] }>('/api/blacklist/registry'),
   listBlacklistEntries: () =>
-    request<{ success: boolean; count: number; entries: any[] }>('/api/blacklist'),
+    request<{ success: boolean; count: number; entries: BlacklistEntryItem[] }>('/api/blacklist'),
   createBlacklistEntry: (body: {
     targetType: 'user' | 'company';
     userId?: string;
@@ -553,12 +609,12 @@ export const api = {
     durationType: 'temporary' | 'permanent';
     durationDays?: number;
   }) =>
-    request<{ success: boolean; entry: any }>('/api/blacklist', {
+    request<{ success: boolean; entry: BlacklistEntryItem }>('/api/blacklist', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
   liftBlacklistEntry: (id: string, liftReason?: string) =>
-    request<{ success: boolean; entry: any }>(
+    request<{ success: boolean; entry: BlacklistEntryItem }>(
       `/api/blacklist/${encodeURIComponent(id)}/lift`,
       {
         method: 'PATCH',
@@ -566,31 +622,31 @@ export const api = {
       }
     ),
   submitAppealWithFiles: (formData: FormData) =>
-    request<{ success: boolean; appeal: any }>('/api/appeals', {
+    request<{ success: boolean; appeal: AppealItem }>('/api/appeals', {
       method: 'POST',
       body: formData,
       skipAuthRedirect: true,
     }),
-  listAppeals: () => request<{ success: boolean; count: number; appeals: any[] }>('/api/appeals'),
+  listAppeals: () => request<{ success: boolean; count: number; appeals: AppealItem[] }>('/api/appeals'),
   downloadAppealEvidence: (appealId: string, fileIndex: number, filename: string) =>
     downloadBlob(
       `/api/appeals/${encodeURIComponent(appealId)}/evidence/${fileIndex}`,
       filename
     ),
   reviewAppeal: (id: string, decision: 'approved' | 'rejected', reviewNotes?: string) =>
-    request<{ success: boolean; appeal: any }>(`/api/appeals/${encodeURIComponent(id)}`, {
+    request<{ success: boolean; appeal: AppealItem }>(`/api/appeals/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify({ decision, reviewNotes }),
     }),
 
   // ATS Resume Vault & HR Search
   uploadCandidateResume: (formData: FormData) =>
-    request<{ success: boolean; message: string; resume: any }>('/api/resume/upload', {
+    request<{ success: boolean; message: string; resume: ResumeRecord }>('/api/resume/upload', {
       method: 'POST',
       body: formData,
     }),
   getMyResume: () =>
-    request<{ success: boolean; resume: any }>('/api/resume/my'),
+    request<{ success: boolean; resume: ResumeRecord | null }>('/api/resume/my'),
   updateResumeConsent: (isSharedWithHr: boolean) =>
     request<{ success: boolean; message: string; isSharedWithHr: boolean }>('/api/resume/consent', {
       method: 'PATCH',
@@ -603,7 +659,7 @@ export const api = {
     if (params?.page) sp.set('page', String(params.page));
     if (params?.limit) sp.set('limit', String(params.limit));
     const query = sp.toString();
-    return request<{ success: boolean; total: number; page: number; totalPages: number; resumes: any[] }>(
+    return request<{ success: boolean; total: number; page: number; totalPages: number; resumes: HrReadyResumeItem[] }>(
       `/api/resume/hr/list${query ? `?${query}` : ''}`
     );
   },

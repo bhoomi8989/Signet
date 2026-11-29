@@ -1,5 +1,3 @@
-import React from 'react';
-
 export function SignetWaxSeal({
   size = 40,
   className = '',

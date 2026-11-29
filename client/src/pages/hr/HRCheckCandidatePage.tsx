@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/EmptyState.tsx';
 import { OfferLifecycleLabel, VerificationStamp } from '../../components/StatusStamp.tsx';
 import { api } from '../../services/api.ts';
 import { CandidateOtherOfferResult, ConsentRequestItem } from '../../types/index.ts';
-import { formatDate, formatExactCurrency } from '../../utils/format.ts';
+import { formatDate, formatExactCurrency, getErrorMessage } from '../../utils/format.ts';
 
 export function HRCheckCandidatePage() {
   const [query, setQuery] = useState('candidate@demo.com');
@@ -54,8 +54,8 @@ export function HRCheckCandidatePage() {
       ]);
       setSearchedEmail(checkRes.candidateEmail);
       setResults(checkRes.offers || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Candidate lookup failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Candidate lookup failed'));
     } finally {
       setSearching(false);
     }
@@ -89,8 +89,8 @@ export function HRCheckCandidatePage() {
       toast.success(`Consent request sent for ${requestOfferId}`);
       setRequestOfferId(null);
       await loadSentRequests();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not send consent request');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not send consent request'));
     } finally {
       setSubmittingReq(false);
     }

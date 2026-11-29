@@ -16,6 +16,7 @@ import { ensureStorageDir, saveEncryptedDocument } from '../services/encryptionS
 import { appendLedgerBlock } from '../services/ledgerService.ts';
 import { generateOfficialOfferPdf } from '../services/pdfGeneratorService.ts';
 import { initSignatureKeys, signOfferHash } from '../services/signatureService.ts';
+import { clearAnalyticsCache } from '../controllers/analyticsController.ts';
 import { logger } from '../utils/logger.ts';
 
 function buildQuickPdf(lines: string[]): Buffer {
@@ -679,7 +680,7 @@ export async function seedDatabase(options: {
   });
 
   // 8. 3 Fraud Reports in different stages
-  const fr1 = await FraudReport.create({
+  await FraudReport.create({
     offerId: createdOffers[30]._id,
     reportedBy: hrDemo._id,
     reporterRole: 'hr',
@@ -691,7 +692,7 @@ export async function seedDatabase(options: {
     status: 'Submitted',
   });
 
-  const fr2 = await FraudReport.create({
+  await FraudReport.create({
     offerId: createdOffers[34]._id,
     reportedBy: candidates[1]._id,
     reporterRole: 'candidate',
@@ -876,5 +877,6 @@ export async function seedDatabase(options: {
   if (!options.silent) {
     logger.info('Signet seed completed', summary);
   }
+  clearAnalyticsCache();
   return summary;
 }

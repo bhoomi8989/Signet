@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -19,6 +19,7 @@ import {
   CandidateOfferStatus,
   CompanySummary,
   ConsentGrantItem,
+  LedgerBlockItem,
   OfferConsentMode,
   OfferRecord,
 } from '../../types/index.ts';
@@ -27,6 +28,7 @@ import {
   formatDate,
   formatDateTime,
   formatExactCurrency,
+  getErrorMessage,
   getRiskMeta,
 } from '../../utils/format.ts';
 
@@ -54,7 +56,7 @@ export function CandidateOfferDetailPage() {
     signed: boolean;
     valid: boolean;
     keyId?: string;
-    ledgerBlock?: any;
+    ledgerBlock?: Pick<LedgerBlockItem, 'index' | 'hash' | 'prevHash' | 'timestamp'> | null;
   } | null>(null);
   const [checkingSig, setCheckingSig] = useState(false);
 
@@ -92,8 +94,8 @@ export function CandidateOfferDetailPage() {
           documentDownload: Boolean(o.consentSettings.visibility?.documentDownload),
         });
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load offer details');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load offer details'));
     } finally {
       setLoading(false);
     }
@@ -118,8 +120,8 @@ export function CandidateOfferDetailPage() {
       });
       setOffer((prev) => (prev ? { ...prev, consentSettings: res.consentSettings } : prev));
       toast.success('Per-offer consent settings saved');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to save consent settings');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to save consent settings'));
     } finally {
       setSavingConsent(false);
     }
@@ -133,8 +135,8 @@ export function CandidateOfferDetailPage() {
       setGrants((prev) => prev.filter((g) => g._id !== revokeTarget._id));
       toast.success('Consent grant revoked immediately');
       setRevokeTarget(null);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to revoke consent');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to revoke consent'));
     } finally {
       setModalBusy(false);
     }
@@ -148,8 +150,8 @@ export function CandidateOfferDetailPage() {
       setOffer(res.offer);
       toast.success(`Offer status updated to ${next}`);
       setStatusModal(null);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update status');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update status'));
     } finally {
       setModalBusy(false);
     }
@@ -164,8 +166,8 @@ export function CandidateOfferDetailPage() {
       toast.success(
         res.valid ? 'RSA signature & SHA-256 document hash verified' : 'Offer is not RSA-signed yet'
       );
-    } catch (err: any) {
-      toast.error(err?.message || 'Signature check failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Signature check failed'));
     } finally {
       setCheckingSig(false);
     }
@@ -176,8 +178,8 @@ export function CandidateOfferDetailPage() {
     try {
       await api.downloadOfferDocument(offer.offerId);
       toast.success('Encrypted offer document decrypted and downloaded');
-    } catch (err: any) {
-      toast.error(err?.message || 'Document download failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Document download failed'));
     }
   };
 

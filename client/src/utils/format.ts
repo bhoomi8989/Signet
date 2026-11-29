@@ -94,3 +94,13 @@ export function getRiskMeta(score: number): {
     description: 'Significant anomalies flagged for placement review.',
   };
 }
+
+export function getErrorMessage(err: unknown, fallback = 'An unexpected error occurred.'): string {
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return err;
+  }
+  return fallback;
+}

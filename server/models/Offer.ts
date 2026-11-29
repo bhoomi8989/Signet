@@ -130,7 +130,6 @@ const OfferSchema = new Schema<IOffer>(
       required: true,
       unique: true,
       trim: true,
-      index: true,
     },
     candidateId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
     candidateEmail: { type: String, required: true, lowercase: true, trim: true, index: true },
@@ -208,7 +207,7 @@ const OfferSchema = new Schema<IOffer>(
       encryptedPath: { type: String },
       iv: { type: String },
       authTag: { type: String },
-      sha256Hash: { type: String, index: true },
+      sha256Hash: { type: String },
       metadata: { type: Schema.Types.Mixed },
     },
     ocrExtracted: {
@@ -279,5 +278,13 @@ const OfferSchema = new Schema<IOffer>(
   },
   { timestamps: true }
 );
+
+OfferSchema.index({ candidateId: 1, createdAt: -1 });
+OfferSchema.index({ candidateEmail: 1, createdAt: -1 });
+OfferSchema.index({ companyId: 1, status: 1, createdAt: -1 });
+OfferSchema.index({ companyName: 1, status: 1 });
+OfferSchema.index({ source: 1, status: 1, createdAt: -1 });
+OfferSchema.index({ status: 1, createdAt: -1 });
+OfferSchema.index({ 'document.sha256Hash': 1 });
 
 export const Offer = mongoose.model<IOffer>('Offer', OfferSchema);

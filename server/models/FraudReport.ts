@@ -126,4 +126,7 @@ const FraudReportSchema = new Schema<IFraudReport>(
   { timestamps: true }
 );
 
+FraudReportSchema.index({ reportedBy: 1, createdAt: -1 });
+FraudReportSchema.index({ status: 1, createdAt: -1 });
+
 export const FraudReport = mongoose.model<IFraudReport>('FraudReport', FraudReportSchema);

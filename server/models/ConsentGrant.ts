@@ -25,7 +25,7 @@ const ConsentGrantSchema = new Schema<IConsentGrant>(
     offerId: { type: Schema.Types.ObjectId, ref: 'Offer', required: true, index: true },
     candidateId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     grantedToUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    grantedToCompanyId: { type: Schema.Types.ObjectId, ref: 'Company' },
+    grantedToCompanyId: { type: Schema.Types.ObjectId, ref: 'Company', index: true },
     scope: [
       {
         type: String,
@@ -44,5 +44,8 @@ const ConsentGrantSchema = new Schema<IConsentGrant>(
   },
   { timestamps: true }
 );
+
+ConsentGrantSchema.index({ grantedToUserId: 1, status: 1, expiresAt: 1 });
+ConsentGrantSchema.index({ candidateId: 1, createdAt: -1 });
 
 export const ConsentGrant = mongoose.model<IConsentGrant>('ConsentGrant', ConsentGrantSchema);

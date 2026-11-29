@@ -23,7 +23,15 @@ import { VerificationStamp } from '../components/StatusStamp.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
 import { PublicVerificationResult } from '../types/index.ts';
-import { formatDate } from '../utils/format.ts';
+import { formatDate, getErrorMessage } from '../utils/format.ts';
+
+interface BarcodeDetectorLike {
+  detect(source: ImageBitmapSource): Promise<Array<{ rawValue?: string }>>;
+}
+
+type BarcodeDetectorConstructor = new (options?: {
+  formats?: string[];
+}) => BarcodeDetectorLike;
 
 function extractOfferIdFromInput(raw: string): string {
   const trimmed = raw.trim();
@@ -89,8 +97,8 @@ export function PublicVerifyPage() {
           totalBlocks: Number(ledgerRes.integrity.totalBlocks || 0),
         });
       }
-    } catch (err: any) {
-      setError(err?.message || 'Offer ID not found on the Signet ledger.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Offer ID not found on the Signet ledger.'));
     } finally {
       setLoading(false);
     }
@@ -119,7 +127,9 @@ export function PublicVerifyPage() {
     e.target.value = '';
     if (!file) return;
 
-    const DetectorCtor = (window as unknown as { BarcodeDetector?: any }).BarcodeDetector;
+    const DetectorCtor = (
+      window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }
+    ).BarcodeDetector;
     if (!DetectorCtor) {
       toast.error(
         'Your browser lacks native BarcodeDetector; paste the QR verification URL or Offer ID directly.'

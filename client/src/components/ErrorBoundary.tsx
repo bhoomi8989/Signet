@@ -23,8 +23,8 @@ export class ErrorBoundary extends React.Component<
     };
   }
 
-  override componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('Signet ErrorBoundary caught:', error, info);
+  override componentDidCatch(_error: Error, _info: React.ErrorInfo) {
+    // Captured in getDerivedStateFromError for fallback rendering
   }
 
   handleReset = () => {

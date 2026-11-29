@@ -9,6 +9,7 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
 import { api } from '../services/api.ts';
 import { CompanySummary, UserRole } from '../types/index.ts';
+import { getErrorMessage } from '../utils/format.ts';
 
 export function RegisterPage() {
   const { register } = useAuth();
@@ -98,8 +99,8 @@ export function RegisterPage() {
         toast.success('Account created successfully');
         navigate(getHomePathForRole(res.user.role), { replace: true });
       }
-    } catch (err: any) {
-      toast.error(err?.message || 'Registration failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Registration failed'));
     } finally {
       setSubmitting(false);
     }

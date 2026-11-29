@@ -1,20 +1,45 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
-  CheckCircle2,
   Link2,
   RefreshCw,
   Search,
-  ShieldAlert,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { DashboardSkeleton } from '../../components/Skeleton.tsx';
+import { useDebounce } from '../../hooks/useDebounce.ts';
 import { api } from '../../services/api.ts';
 import { AuditLogItem, CompanySummary, HRMemberItem } from '../../types/index.ts';
-import { formatDateTime } from '../../utils/format.ts';
+import { formatDateTime, getErrorMessage } from '../../utils/format.ts';
+
+const AuditLogRow = React.memo(function AuditLogRow({ log }: { log: AuditLogItem }) {
+  return (
+    <tr>
+      <td className="py-2.5 px-3 font-stamp tabular-nums">#{log.sequence}</td>
+      <td className="py-2.5 px-3 font-stamp text-[#7A1F2B] dark:text-[#D4AF63]">
+        {log.action}
+      </td>
+      <td className="py-2.5 px-3">
+        <span className="font-medium">{log.actorEmail}</span>
+        <span className="block text-[10px] text-[#4B5568] dark:text-[#C7B99E]">
+          {log.actorRole}
+        </span>
+      </td>
+      <td className="py-2.5 px-3">
+        {log.targetType}: <span className="font-mono">{log.targetId}</span>
+      </td>
+      <td className="py-2.5 px-3 font-mono text-[10px] text-[#4B5568] dark:text-[#C7B99E]">
+        {log.hash.slice(0, 14)}…
+      </td>
+      <td className="py-2.5 px-3 whitespace-nowrap">
+        {formatDateTime(log.createdAt)}
+      </td>
+    </tr>
+  );
+});
 
 export function AdminGovernancePage() {
   const [loading, setLoading] = useState(true);
@@ -25,6 +50,7 @@ export function AdminGovernancePage() {
   const [actionFilter, setActionFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [auditSearch, setAuditSearch] = useState('');
+  const debouncedAuditSearch = useDebounce(auditSearch, 300);
 
   const [auditStatus, setAuditStatus] = useState<{
     statusText: string;
@@ -38,31 +64,44 @@ export function AdminGovernancePage() {
   const [checkingIntegrity, setCheckingIntegrity] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [compRes, hrRes, audRes] = await Promise.all([
-        api.listCompanies(),
-        api.listHRMembers(),
-        api.listAuditLogs({
-          action: actionFilter || undefined,
-          actorRole: roleFilter || undefined,
-          limit: 150,
-        }),
-      ]);
-      setCompanies(compRes.companies || []);
-      setHrMembers(hrRes.users || []);
-      setAuditLogs(audRes.logs || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load governance data');
-    } finally {
-      setLoading(false);
-    }
+  const loadApprovals = useCallback(async () => {
+    const [compRes, hrRes] = await Promise.all([api.listCompanies(), api.listHRMembers()]);
+    setCompanies(compRes.companies || []);
+    setHrMembers(hrRes.users || []);
+  }, []);
+
+  const loadAuditLogs = useCallback(async () => {
+    const audRes = await api.listAuditLogs({
+      action: actionFilter || undefined,
+      actorRole: roleFilter || undefined,
+      limit: 150,
+    });
+    setAuditLogs(audRes.logs || []);
   }, [actionFilter, roleFilter]);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll]);
+    let active = true;
+    loadApprovals()
+      .catch((err: unknown) => {
+        if (active) toast.error(getErrorMessage(err, 'Could not load company & HR approvals'));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadApprovals]);
+
+  useEffect(() => {
+    let active = true;
+    loadAuditLogs().catch((err: unknown) => {
+      if (active) toast.error(getErrorMessage(err, 'Could not load audit trail'));
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadAuditLogs]);
 
   const handleVerifyCompany = async (
     comp: CompanySummary,
@@ -78,9 +117,9 @@ export function AdminGovernancePage() {
           : 'Rejected corporate dossier'
       );
       toast.success(`${comp.name} marked as ${status}`);
-      await loadAll();
-    } catch (err: any) {
-      toast.error(err?.message || 'Company verification failed');
+      await Promise.all([loadApprovals(), loadAuditLogs()]);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Company verification failed'));
     } finally {
       setBusyId(null);
     }
@@ -91,9 +130,9 @@ export function AdminGovernancePage() {
     try {
       await api.verifyHRMember(hr._id, status);
       toast.success(`${hr.name} HR status updated to ${status}`);
-      await loadAll();
-    } catch (err: any) {
-      toast.error(err?.message || 'HR verification failed');
+      await Promise.all([loadApprovals(), loadAuditLogs()]);
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'HR verification failed'));
     } finally {
       setBusyId(null);
     }
@@ -116,22 +155,22 @@ export function AdminGovernancePage() {
         totalBlocks: Number(led.integrity?.totalBlocks || 0),
       });
       toast.success(aud.statusText);
-    } catch (err: any) {
-      toast.error(err?.message || 'Integrity verification failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Integrity verification failed'));
     } finally {
       setCheckingIntegrity(false);
     }
   };
 
   const filteredLogs = useMemo(() => {
-    const q = auditSearch.trim().toLowerCase();
+    const q = debouncedAuditSearch.trim().toLowerCase();
     if (!q) return auditLogs;
     return auditLogs.filter((l) =>
       `${l.sequence} ${l.action} ${l.actorEmail} ${l.targetType} ${l.targetId} ${l.details || ''}`
         .toLowerCase()
         .includes(q)
     );
-  }, [auditLogs, auditSearch]);
+  }, [auditLogs, debouncedAuditSearch]);
 
   const uniqueActions = useMemo(
     () => Array.from(new Set(auditLogs.map((l) => l.action))).sort(),
@@ -357,27 +396,7 @@ export function AdminGovernancePage() {
                   </thead>
                   <tbody className="divide-y divide-[#B8913F]/20">
                     {filteredLogs.map((log) => (
-                      <tr key={log._id}>
-                        <td className="py-2.5 px-3 font-stamp tabular-nums">#{log.sequence}</td>
-                        <td className="py-2.5 px-3 font-stamp text-[#7A1F2B] dark:text-[#D4AF63]">
-                          {log.action}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span className="font-medium">{log.actorEmail}</span>
-                          <span className="block text-[10px] text-[#4B5568] dark:text-[#C7B99E]">
-                            {log.actorRole}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          {log.targetType}: <span className="font-mono">{log.targetId}</span>
-                        </td>
-                        <td className="py-2.5 px-3 font-mono text-[10px] text-[#4B5568] dark:text-[#C7B99E]">
-                          {log.hash.slice(0, 14)}…
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          {formatDateTime(log.createdAt)}
-                        </td>
-                      </tr>
+                      <AuditLogRow key={log._id} log={log} />
                     ))}
                   </tbody>
                 </table>

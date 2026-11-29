@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,7 +12,7 @@ import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { VerificationStamp } from '../../components/StatusStamp.tsx';
 import { api } from '../../services/api.ts';
 import { BulkPreviewResult, OfferRecord } from '../../types/index.ts';
-import { formatExactCurrency } from '../../utils/format.ts';
+import { formatExactCurrency, getErrorMessage } from '../../utils/format.ts';
 
 const SAMPLE_CSV = [
   'candidateName,candidateEmail,role,department,location,employmentType,ctc,fixedPay,variablePay,joiningBonus,currency,joiningDate,validUntil',
@@ -49,8 +49,8 @@ export function CompanyBulkIssuePage() {
         errors: res.errors || [],
       });
       toast.success(`Parsed ${res.totalRows} CSV rows (${res.validCount} valid)`);
-    } catch (err: any) {
-      toast.error(err?.message || 'CSV preview failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'CSV preview failed'));
     } finally {
       setPreviewLoading(false);
     }
@@ -90,8 +90,8 @@ export function CompanyBulkIssuePage() {
         skipped: res.skipped || [],
       });
       toast.success(`Bulk issued ${res.createdCount} official offers!`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Bulk issuance failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Bulk issuance failed'));
     } finally {
       setConfirming(false);
     }

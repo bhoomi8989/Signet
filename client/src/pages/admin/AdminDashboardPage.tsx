@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   ArrowRight,
@@ -16,9 +16,10 @@ import { Link } from 'react-router-dom';
 import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { useDebounce } from '../../hooks/useDebounce.ts';
 import { api } from '../../services/api.ts';
 import { AdminSummary, CompanySummary } from '../../types/index.ts';
-import { formatCurrency } from '../../utils/format.ts';
+import { formatCurrency, getErrorMessage } from '../../utils/format.ts';
 
 export function AdminDashboardPage() {
   const { user } = useAuth();
@@ -28,33 +29,48 @@ export function AdminDashboardPage() {
 
   const [companyId, setCompanyId] = useState('');
   const [role, setRole] = useState('');
+  const debouncedRole = useDebounce(role, 300);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [exporting, setExporting] = useState<'csv' | 'pdf' | null>(null);
   const [expiring, setExpiring] = useState(false);
 
-  const filterParams = {
-    companyId: companyId || undefined,
-    role: role.trim() || undefined,
-    startDate: startDate || undefined,
-    endDate: endDate || undefined,
-  };
+  const filterParams = useMemo(
+    () => ({
+      companyId: companyId || undefined,
+      role: debouncedRole.trim() || undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+    }),
+    [companyId, debouncedRole, startDate, endDate]
+  );
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listCompanies()
+      .then((compRes) => {
+        if (active) setCompanies(compRes.companies || []);
+      })
+      .catch(() => {
+        // Summary handler surfaces load issues
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [sumRes, compRes] = await Promise.all([
-        api.getAdminSummary(filterParams),
-        api.listCompanies(),
-      ]);
+      const sumRes = await api.getAdminSummary(filterParams);
       setSummary(sumRes.summary);
-      setCompanies(compRes.companies || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load admin dashboard');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load admin dashboard'));
     } finally {
       setLoading(false);
     }
-  }, [companyId, role, startDate, endDate]);
+  }, [filterParams]);
 
   useEffect(() => {
     loadData();
@@ -63,10 +79,13 @@ export function AdminDashboardPage() {
   const handleExport = async (format: 'csv' | 'pdf') => {
     setExporting(format);
     try {
-      await api.exportAdminAnalytics(format, filterParams);
+      await api.exportAdminAnalytics(format, {
+        ...filterParams,
+        role: role.trim() || undefined,
+      });
       toast.success(`Exported analytics summary (${format.toUpperCase()})`);
-    } catch (err: any) {
-      toast.error(err?.message || 'Export failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Export failed'));
     } finally {
       setExporting(null);
     }
@@ -78,8 +97,8 @@ export function AdminDashboardPage() {
       const res = await api.triggerExpireOffers();
       toast.success(`Auto-expiration check complete (${res.expiredCount} offer(s) expired)`);
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Expiration job failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Expiration job failed'));
     } finally {
       setExpiring(false);
     }

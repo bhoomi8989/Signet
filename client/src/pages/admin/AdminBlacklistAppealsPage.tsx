@@ -13,7 +13,7 @@ import { EmptyState } from '../../components/EmptyState.tsx';
 import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { api } from '../../services/api.ts';
 import { AppealItem, BlacklistEntryItem } from '../../types/index.ts';
-import { formatDate, formatDateTime } from '../../utils/format.ts';
+import { formatDate, formatDateTime, getErrorMessage } from '../../utils/format.ts';
 
 export function AdminBlacklistAppealsPage() {
   const [entries, setEntries] = useState<BlacklistEntryItem[]>([]);
@@ -42,8 +42,8 @@ export function AdminBlacklistAppealsPage() {
       ]);
       setEntries(blRes.entries || []);
       setAppeals(apRes.appeals || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load blacklist and appeals');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load blacklist and appeals'));
     } finally {
       setLoading(false);
     }
@@ -66,8 +66,8 @@ export function AdminBlacklistAppealsPage() {
       setLiftTarget(null);
       setLiftReason('');
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not lift blacklist entry');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not lift blacklist entry'));
     } finally {
       setLiftBusy(false);
     }
@@ -91,8 +91,8 @@ export function AdminBlacklistAppealsPage() {
       setReviewTarget(null);
       setReviewNotes('');
       await loadData();
-    } catch (err: any) {
-      toast.error(err?.message || 'Appeal review failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Appeal review failed'));
     } finally {
       setReviewBusy(false);
     }
@@ -166,8 +166,10 @@ export function AdminBlacklistAppealsPage() {
                             onClick={async () => {
                               try {
                                 await api.downloadAppealEvidence(ap._id, idx, ef.originalName);
-                              } catch (err: any) {
-                                toast.error(err?.message || 'Could not download appeal evidence');
+                              } catch (err: unknown) {
+                                toast.error(
+                                  getErrorMessage(err, 'Could not download appeal evidence')
+                                );
                               }
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#B8913F]/45 text-xs hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"

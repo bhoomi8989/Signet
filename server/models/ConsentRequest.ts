@@ -20,7 +20,7 @@ const ConsentRequestSchema = new Schema<IConsentRequest>(
     offerId: { type: Schema.Types.ObjectId, ref: 'Offer', required: true, index: true },
     candidateId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     requesterId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    requesterCompanyId: { type: Schema.Types.ObjectId, ref: 'Company' },
+    requesterCompanyId: { type: Schema.Types.ObjectId, ref: 'Company', index: true },
     requestedScope: [
       {
         type: String,
@@ -39,5 +39,8 @@ const ConsentRequestSchema = new Schema<IConsentRequest>(
   },
   { timestamps: true }
 );
+
+ConsentRequestSchema.index({ candidateId: 1, status: 1, createdAt: -1 });
+ConsentRequestSchema.index({ requesterId: 1, createdAt: -1 });
 
 export const ConsentRequest = mongoose.model<IConsentRequest>('ConsentRequest', ConsentRequestSchema);

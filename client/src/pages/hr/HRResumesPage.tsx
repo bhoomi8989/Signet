@@ -1,31 +1,90 @@
-import React, { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Download,
   FileText,
-  Filter,
   GraduationCap,
   Mail,
   Phone,
   Search,
   ShieldCheck,
-  Sparkles,
-  User,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { DashboardLayout } from '../../components/DashboardLayout.tsx';
+import { useDebounce } from '../../hooks/useDebounce.ts';
 import { api } from '../../services/api.ts';
+import { HrReadyResumeItem } from '../../types/index.ts';
+
+const HrResumeRow = React.memo(function HrResumeRow({
+  item,
+  onDownload,
+}: {
+  item: HrReadyResumeItem;
+  onDownload: (resumeId: string, filename: string) => void;
+}) {
+  return (
+    <div className="p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:bg-[#ECE3CE]/30 dark:hover:bg-[#292019]/35 transition-colors">
+      <div className="space-y-1 min-w-0">
+        <div className="flex items-center gap-2.5">
+          <h4 className="font-display font-bold text-sm text-[#1B2A41] dark:text-[#F5EFE0] truncate">
+            {item.candidate?.name}
+          </h4>
+          <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#4F6F52]/15 text-[#3F5A42] dark:text-[#8DC092] border border-[#4F6F52]/30">
+            Score {item.atsScore}/100
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4B5568] dark:text-[#C7B99E]">
+          <span className="flex items-center gap-1">
+            <GraduationCap className="w-3.5 h-3.5 text-[#B8913F]" />
+            {item.candidate?.college} ({item.candidate?.branch})
+          </span>
+          <span className="flex items-center gap-1">
+            <Mail className="w-3.5 h-3.5 text-[#B8913F]" />
+            {item.candidate?.email}
+          </span>
+          <span className="flex items-center gap-1">
+            <Phone className="w-3.5 h-3.5 text-[#B8913F]" />
+            {item.candidate?.phone}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1 pt-1">
+          {item.candidate?.skills?.map((skill: string, sIdx: number) => (
+            <span
+              key={sIdx}
+              className="px-2 py-0.5 rounded text-[10px] border border-[#B8913F]/30 bg-[#F5EFE0] dark:bg-[#15100C] text-[#1B2A41] dark:text-[#F5EFE0]"
+            >
+              {skill}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3 shrink-0">
+        <button
+          type="button"
+          onClick={() => onDownload(item._id, item.originalName)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-[#7A1F2B] hover:bg-[#621822] text-[#F5EFE0] text-xs font-medium transition-colors cursor-pointer shadow-xs"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Download PDF
+        </button>
+      </div>
+    </div>
+  );
+});
 
 export function HRResumesPage() {
-  const [resumes, setResumes] = useState<any[]>([]);
+  const [resumes, setResumes] = useState<HrReadyResumeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [skillFilter, setSkillFilter] = useState('');
+  const debouncedSkillFilter = useDebounce(skillFilter, 300);
   const [minScore, setMinScore] = useState(70);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
-  const fetchResumes = async (p = 1, skill = '', score = 70) => {
+  const fetchResumes = useCallback(async (p = 1, skill = '', score = 70) => {
     setLoading(true);
     try {
       const res = await api.listHrReadyResumes({
@@ -38,30 +97,30 @@ export function HRResumesPage() {
       setTotalPages(res.totalPages || 1);
       setTotalCount(res.total || 0);
       setPage(res.page || 1);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load candidate talent pool.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to load candidate talent pool.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchResumes(1, skillFilter, minScore);
-  }, [minScore]);
+    fetchResumes(1, debouncedSkillFilter, minScore);
+  }, [fetchResumes, debouncedSkillFilter, minScore]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     fetchResumes(1, skillFilter, minScore);
   };
 
-  const handleDownload = async (resumeId: string, filename: string) => {
+  const handleDownload = useCallback(async (resumeId: string, filename: string) => {
     try {
       await api.downloadCandidateResume(resumeId, filename);
       toast.success('Resume downloaded and audit logged.');
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to download resume.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to download resume.');
     }
-  };
+  }, []);
 
   return (
     <DashboardLayout
@@ -135,58 +194,7 @@ export function HRResumesPage() {
           ) : (
             <div className="divide-y divide-[#B8913F]/20">
               {resumes.map((item) => (
-                <div
-                  key={item._id}
-                  className="p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 hover:bg-[#ECE3CE]/30 dark:hover:bg-[#292019]/35 transition-colors"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2.5">
-                      <h4 className="font-display font-bold text-sm text-[#1B2A41] dark:text-[#F5EFE0] truncate">
-                        {item.candidate?.name}
-                      </h4>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#4F6F52]/15 text-[#3F5A42] dark:text-[#8DC092] border border-[#4F6F52]/30">
-                        Score {item.atsScore}/100
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4B5568] dark:text-[#C7B99E]">
-                      <span className="flex items-center gap-1">
-                        <GraduationCap className="w-3.5 h-3.5 text-[#B8913F]" />
-                        {item.candidate?.college} ({item.candidate?.branch})
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Mail className="w-3.5 h-3.5 text-[#B8913F]" />
-                        {item.candidate?.email}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Phone className="w-3.5 h-3.5 text-[#B8913F]" />
-                        {item.candidate?.phone}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1 pt-1">
-                      {item.candidate?.skills?.map((skill: string, sIdx: number) => (
-                        <span
-                          key={sIdx}
-                          className="px-2 py-0.5 rounded text-[10px] border border-[#B8913F]/30 bg-[#F5EFE0] dark:bg-[#15100C] text-[#1B2A41] dark:text-[#F5EFE0]"
-                        >
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleDownload(item._id, item.originalName)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded bg-[#7A1F2B] hover:bg-[#621822] text-[#F5EFE0] text-xs font-medium transition-colors cursor-pointer shadow-xs"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Download PDF
-                    </button>
-                  </div>
-                </div>
+                <HrResumeRow key={item._id} item={item} onDownload={handleDownload} />
               ))}
             </div>
           )}

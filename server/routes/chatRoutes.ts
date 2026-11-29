@@ -1,16 +1,17 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
+import { RATE_LIMITS } from '../config/constants.ts';
 import { handleChat } from '../controllers/chatController.ts';
 import { protect } from '../middleware/auth.ts';
 
 const router = Router();
 
 const chatLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 20,
+  windowMs: RATE_LIMITS.CHAT_WINDOW_MS,
+  max: RATE_LIMITS.CHAT_MAX,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.user?._id?.toString() || req.ip || 'anonymous',
+  keyGenerator: (req) => req.user?._id?.toString() || (req.ip ? ipKeyGenerator(req.ip) : 'anonymous'),
   message: {
     success: false,
     code: 'RATE_LIMIT_EXCEEDED',

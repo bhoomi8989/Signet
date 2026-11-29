@@ -2,6 +2,7 @@ import cron from 'node-cron';
 import { Notification } from '../models/Notification.ts';
 import { Offer } from '../models/Offer.ts';
 import { logger } from '../utils/logger.ts';
+import { clearAnalyticsCache } from './analyticsCache.ts';
 import { logAudit } from './auditService.ts';
 
 let scheduledTask: ReturnType<typeof cron.schedule> | null = null;
@@ -43,6 +44,7 @@ export async function expireOutdatedOffers(): Promise<number> {
     }
   }
 
+  clearAnalyticsCache();
   logger.info(`Auto-expired ${expiredOffers.length} outdated offer(s)`);
   return expiredOffers.length;
 }

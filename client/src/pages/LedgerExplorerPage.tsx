@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowDown,
@@ -18,9 +18,88 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { CornerFlourishes, SignetWaxSeal } from '../components/SignetLogo.tsx';
 import { DashboardSkeleton } from '../components/Skeleton.tsx';
 import { useTheme } from '../context/ThemeContext.tsx';
+import { useDebounce } from '../hooks/useDebounce.ts';
 import { api } from '../services/api.ts';
-import { LedgerBlockItem } from '../types/index.ts';
-import { formatDateTime } from '../utils/format.ts';
+import { IntegrityCheckResult, LedgerBlockItem } from '../types/index.ts';
+import { formatDateTime, getErrorMessage } from '../utils/format.ts';
+
+const LedgerBlockRow = memo(function LedgerBlockRow({
+  block,
+  isHighlighted,
+  showArrow,
+  onInspect,
+}: {
+  block: LedgerBlockItem;
+  isHighlighted: boolean;
+  showArrow: boolean;
+  onInspect: (index: number) => void;
+}) {
+  return (
+    <>
+      <motion.div
+        initial={{ opacity: 0, y: 6 }}
+        animate={{ opacity: 1, y: 0 }}
+        className={`relative notary-card p-5 space-y-3 ${
+          isHighlighted ? 'ring-2 ring-[#7A1F2B] dark:ring-[#D4AF63]' : ''
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <span className="font-stamp font-bold px-2 py-0.5 rounded bg-[#7A1F2B] text-[#F5EFE0]">
+                BLOCK #{block.index}
+              </span>
+              <Link
+                to={`/verify/${encodeURIComponent(block.offerId)}`}
+                className="font-stamp text-[#7A1F2B] dark:text-[#D4AF63] hover:underline"
+              >
+                {block.offerId}
+              </Link>
+              <span className="text-[#4B5568] dark:text-[#C7B99E]">
+                · {formatDateTime(block.timestamp)}
+              </span>
+            </div>
+            <h2 className="font-display text-lg font-bold">
+              {block.companyName} — {block.role}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onInspect(block.index)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#B8913F]/50 text-xs font-medium hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"
+          >
+            <Link2 className="w-3.5 h-3.5 text-[#8E6C27] dark:text-[#D4AF63]" />
+            Inspect Block Proof
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#B8913F]/25 text-[11px] font-mono">
+          <div className="p-2.5 rounded bg-[#F5EFE0] dark:bg-[#15100C] border border-[#B8913F]/25">
+            <span className="font-stamp uppercase text-[10px] text-[#8E6C27] dark:text-[#D4AF63] block">
+              Previous Block Hash (prevHash)
+            </span>
+            <span className="break-all text-[#4B5568] dark:text-[#C7B99E]">
+              {block.prevHash}
+            </span>
+          </div>
+          <div className="p-2.5 rounded bg-[#F5EFE0] dark:bg-[#15100C] border border-[#B8913F]/25">
+            <span className="font-stamp uppercase text-[10px] text-[#4F6F52] dark:text-[#8DC092] block">
+              Block SHA-256 Hash
+            </span>
+            <span className="break-all">{block.hash}</span>
+          </div>
+        </div>
+      </motion.div>
+
+      {showArrow && (
+        <div className="flex justify-center py-0.5 text-[#B8913F] dark:text-[#D4AF63]" aria-hidden="true">
+          <ArrowDown className="w-4 h-4" />
+        </div>
+      )}
+    </>
+  );
+});
 
 export function LedgerExplorerPage() {
   const { isDark, toggleTheme } = useTheme();
@@ -28,15 +107,11 @@ export function LedgerExplorerPage() {
   const initialHighlight = searchParams.get('highlight') || '';
 
   const [blocks, setBlocks] = useState<LedgerBlockItem[]>([]);
-  const [integrity, setIntegrity] = useState<{
-    valid: boolean;
-    totalBlocks: number;
-    brokenAtIndex?: number;
-    reason?: string;
-  } | null>(null);
+  const [integrity, setIntegrity] = useState<IntegrityCheckResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [search, setSearch] = useState(initialHighlight);
+  const debouncedSearch = useDebounce(search, 300);
   const [selectedBlock, setSelectedBlock] = useState<LedgerBlockItem | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
@@ -50,8 +125,8 @@ export function LedgerExplorerPage() {
       const list: LedgerBlockItem[] = blocksRes.blocks || [];
       setBlocks([...list].sort((a, b) => b.index - a.index));
       setIntegrity(integrityRes.integrity || null);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load Signet ledger');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load Signet ledger'));
     } finally {
       setLoading(false);
     }
@@ -71,34 +146,34 @@ export function LedgerExplorerPage() {
           ? `All ${res.integrity.totalBlocks} ledger blocks verified intact`
           : 'Ledger chain integrity warning detected'
       );
-    } catch (err: any) {
-      toast.error(err?.message || 'Chain verification failed');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Chain verification failed'));
     } finally {
       setVerifying(false);
     }
   };
 
-  const inspectBlock = async (index: number) => {
+  const inspectBlock = useCallback(async (index: number) => {
     setDetailLoading(true);
     try {
       const res = await api.getLedgerBlockDetail(index);
       setSelectedBlock(res.block);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load block details');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load block details'));
     } finally {
       setDetailLoading(false);
     }
-  };
+  }, []);
 
   const filteredBlocks = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     if (!q) return blocks;
     return blocks.filter((b) =>
       `${b.index} ${b.offerId} ${b.companyName} ${b.role} ${b.hash} ${b.prevHash}`
         .toLowerCase()
         .includes(q)
     );
-  }, [blocks, search]);
+  }, [blocks, debouncedSearch]);
 
   return (
     <div className="min-h-screen parchment-surface text-[#1B2A41] dark:text-[#F5EFE0] flex flex-col">
@@ -192,13 +267,13 @@ export function LedgerExplorerPage() {
                 </p>
                 <p className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
                   {integrity.valid
-                    ? `Verified ${integrity.totalBlocks} linked SHA-256 blocks from Genesis to Head.`
+                    ? `Verified ${integrity.totalBlocks ?? 0} linked SHA-256 blocks from Genesis to Head.`
                     : integrity.reason}
                 </p>
               </div>
             </div>
             <span className="font-stamp text-xs uppercase tracking-wider px-3 py-1 border border-current rounded-full self-start sm:self-center">
-              {integrity.totalBlocks} Blocks
+              {integrity.totalBlocks ?? 0} Blocks
             </span>
           </div>
         )}
@@ -231,72 +306,16 @@ export function LedgerExplorerPage() {
         ) : (
           <div className="space-y-2">
             {filteredBlocks.map((block, idx) => (
-              <React.Fragment key={block.index}>
-                <motion.div
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className={`relative notary-card p-5 space-y-3 ${
-                    initialHighlight &&
-                    block.offerId.toUpperCase() === initialHighlight.toUpperCase()
-                      ? 'ring-2 ring-[#7A1F2B] dark:ring-[#D4AF63]'
-                      : ''
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2.5 text-xs">
-                        <span className="font-stamp font-bold px-2 py-0.5 rounded bg-[#7A1F2B] text-[#F5EFE0]">
-                          BLOCK #{block.index}
-                        </span>
-                        <Link
-                          to={`/verify/${encodeURIComponent(block.offerId)}`}
-                          className="font-stamp text-[#7A1F2B] dark:text-[#D4AF63] hover:underline"
-                        >
-                          {block.offerId}
-                        </Link>
-                        <span className="text-[#4B5568] dark:text-[#C7B99E]">
-                          · {formatDateTime(block.timestamp)}
-                        </span>
-                      </div>
-                      <h2 className="font-display text-lg font-bold">
-                        {block.companyName} — {block.role}
-                      </h2>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => inspectBlock(block.index)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#B8913F]/50 text-xs font-medium hover:bg-[#ECE3CE] dark:hover:bg-[#292019] cursor-pointer"
-                    >
-                      <Link2 className="w-3.5 h-3.5 text-[#8E6C27] dark:text-[#D4AF63]" />
-                      Inspect Block Proof
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-[#B8913F]/25 text-[11px] font-mono">
-                    <div className="p-2.5 rounded bg-[#F5EFE0] dark:bg-[#15100C] border border-[#B8913F]/25">
-                      <span className="font-stamp uppercase text-[10px] text-[#8E6C27] dark:text-[#D4AF63] block">
-                        Previous Block Hash (prevHash)
-                      </span>
-                      <span className="break-all text-[#4B5568] dark:text-[#C7B99E]">
-                        {block.prevHash}
-                      </span>
-                    </div>
-                    <div className="p-2.5 rounded bg-[#F5EFE0] dark:bg-[#15100C] border border-[#B8913F]/25">
-                      <span className="font-stamp uppercase text-[10px] text-[#4F6F52] dark:text-[#8DC092] block">
-                        Block SHA-256 Hash
-                      </span>
-                      <span className="break-all">{block.hash}</span>
-                    </div>
-                  </div>
-                </motion.div>
-
-                {idx < filteredBlocks.length - 1 && (
-                  <div className="flex justify-center py-0.5 text-[#B8913F] dark:text-[#D4AF63]" aria-hidden="true">
-                    <ArrowDown className="w-4 h-4" />
-                  </div>
-                )}
-              </React.Fragment>
+              <LedgerBlockRow
+                key={block.index}
+                block={block}
+                isHighlighted={
+                  Boolean(initialHighlight) &&
+                  block.offerId.toUpperCase() === initialHighlight.toUpperCase()
+                }
+                showArrow={idx < filteredBlocks.length - 1}
+                onInspect={inspectBlock}
+              />
             ))}
           </div>
         )}

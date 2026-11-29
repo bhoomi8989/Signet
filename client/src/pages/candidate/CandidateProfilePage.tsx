@@ -7,7 +7,7 @@ import { DashboardSkeleton } from '../../components/Skeleton.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
 import { UserProfile } from '../../types/index.ts';
-import { formatBytes, formatDate } from '../../utils/format.ts';
+import { formatBytes, formatDate, getErrorMessage } from '../../utils/format.ts';
 
 export function CandidateProfilePage() {
   const { refreshUser } = useAuth();
@@ -38,8 +38,8 @@ export function CandidateProfilePage() {
       setPhone(p.phone || '');
       setStudentId(p.studentId || '');
       setSkills(p.skills || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load candidate profile');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load candidate profile'));
     } finally {
       setLoading(false);
     }
@@ -88,8 +88,8 @@ export function CandidateProfilePage() {
       setResumeFile(null);
       await refreshUser();
       toast.success('Candidate profile saved');
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update profile');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update profile'));
     } finally {
       setSaving(false);
     }
@@ -99,8 +99,8 @@ export function CandidateProfilePage() {
     try {
       await api.downloadResume();
       toast.success('Encrypted resume downloaded');
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not download resume');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not download resume'));
     }
   };
 

@@ -1,10 +1,12 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { Company } from '../models/Company.ts';
 import { logAudit } from '../services/auditService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 export const createCompanySchema = z.object({
   name: z.string().min(2).max(160),
@@ -39,7 +41,16 @@ export const listCompanies = asyncHandler(async (req: Request, res: Response) =>
   if (req.query.verified === 'true') filter.isVerified = true;
   if (req.query.status) filter.verificationStatus = String(req.query.status);
 
-  const companies = await Company.find(filter).sort({ name: 1 });
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
+  const companies = await Company.find(filter)
+    .sort({ name: 1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   res.json({
     success: true,
     count: companies.length,
@@ -48,7 +59,7 @@ export const listCompanies = asyncHandler(async (req: Request, res: Response) =>
 });
 
 export const getCompanyById = asyncHandler(async (req: Request, res: Response) => {
-  const company = await Company.findById(req.params.id);
+  const company = await Company.findById(req.params.id).lean();
   if (!company) {
     throw new AppError('Company not found', 404, 'COMPANY_NOT_FOUND');
   }
@@ -63,7 +74,7 @@ export const createCompany = asyncHandler(async (req: Request, res: Response) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  const existing = await Company.findOne({ domain: data.domain.toLowerCase() });
+  const existing = await Company.findOne({ domain: data.domain.toLowerCase() }).lean();
   if (existing) {
     throw new AppError('A company with this domain already exists', 409, 'COMPANY_EXISTS');
   }

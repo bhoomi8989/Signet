@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   ClipboardCheck,
@@ -16,7 +16,7 @@ import { OfferLifecycleLabel, VerificationStamp } from '../../components/StatusS
 import { useAuth } from '../../context/AuthContext.tsx';
 import { api } from '../../services/api.ts';
 import { OfferRecord } from '../../types/index.ts';
-import { formatCurrency } from '../../utils/format.ts';
+import { formatCurrency, getErrorMessage } from '../../utils/format.ts';
 
 export function HRDashboard() {
   const { user } = useAuth();
@@ -43,8 +43,8 @@ export function HRDashboard() {
       setOverview(ovRes.overview || null);
       setQueueCount(qRes.count || 0);
       setRecentRecords(recRes.records || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not load HR overview');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not load HR overview'));
     } finally {
       setLoading(false);
     }

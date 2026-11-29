@@ -68,4 +68,7 @@ const BlacklistEntrySchema = new Schema<IBlacklistEntry>(
   { timestamps: true }
 );
 
+BlacklistEntrySchema.index({ status: 1, decidedAt: -1 });
+BlacklistEntrySchema.index({ targetEmail: 1 });
+
 export const BlacklistEntry = mongoose.model<IBlacklistEntry>('BlacklistEntry', BlacklistEntrySchema);

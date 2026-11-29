@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { PAGINATION_LIMITS } from '../config/constants.ts';
 import { extractClientIp } from '../middleware/auth.ts';
 import { Appeal } from '../models/Appeal.ts';
 import { AuditLog } from '../models/AuditLog.ts';
@@ -10,6 +11,7 @@ import { LedgerBlock } from '../models/LedgerBlock.ts';
 import { Notification } from '../models/Notification.ts';
 import { Offer } from '../models/Offer.ts';
 import { User } from '../models/User.ts';
+import { clearAnalyticsCache } from '../services/analyticsCache.ts';
 import { logAudit, verifyAuditChain } from '../services/auditService.ts';
 import { expireOutdatedOffers } from '../services/cronService.ts';
 import {
@@ -20,6 +22,7 @@ import {
 import { verifyLedgerChain } from '../services/ledgerService.ts';
 import { AppError } from '../utils/AppError.ts';
 import { asyncHandler } from '../utils/asyncHandler.ts';
+import { parsePagination } from '../utils/pagination.ts';
 
 export const createFraudReportSchema = z.object({
   offerId: z.string().optional(),
@@ -115,8 +118,8 @@ export const createFraudReport = asyncHandler(async (req: Request, res: Response
   if (data.offerId) {
     const isObjectId = /^[0-9a-fA-F]{24}$/.test(data.offerId);
     const offer = isObjectId
-      ? await Offer.findById(data.offerId)
-      : await Offer.findOne({ offerId: data.offerId.toUpperCase() });
+      ? await Offer.findById(data.offerId).lean()
+      : await Offer.findOne({ offerId: data.offerId.toUpperCase() }).lean();
     if (!offer) throw new AppError('Referenced offer not found', 404, 'OFFER_NOT_FOUND');
     resolvedOfferId = offer._id;
     if (!targetCompanyId && offer.companyId) targetCompanyId = String(offer.companyId);
@@ -169,6 +172,11 @@ export const listFraudReports = asyncHandler(async (req: Request, res: Response)
     filter.status = String(req.query.status);
   }
 
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const reports = await FraudReport.find(filter)
     .populate(
       'offerId',
@@ -177,13 +185,16 @@ export const listFraudReports = asyncHandler(async (req: Request, res: Response)
     .populate('reportedBy', 'name email role')
     .populate('targetUserId', 'name email role')
     .populate('targetCompanyId', 'name domain')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
 
   res.json({ success: true, count: reports.length, reports });
 });
 
 export const downloadFraudEvidence = asyncHandler(async (req: Request, res: Response) => {
-  const report = await FraudReport.findById(req.params.id);
+  const report = await FraudReport.findById(req.params.id).lean();
   if (!report) throw new AppError('Fraud report not found', 404, 'REPORT_NOT_FOUND');
 
   const isReporter = String(report.reportedBy) === String(req.user!._id);
@@ -261,6 +272,8 @@ export const resolveFraudReport = asyncHandler(async (req: Request, res: Respons
     },
   });
 
+  clearAnalyticsCache();
+
   res.json({ success: true, report });
 });
 
@@ -308,7 +321,7 @@ export const blacklistTarget = asyncHandler(async (req: Request, res: Response) 
   const ip = extractClientIp(req);
 
   // Enforce: Blacklist ONLY after Verified Fraud with evidence
-  const report = await FraudReport.findById(data.fraudReportId);
+  const report = await FraudReport.findById(data.fraudReportId).lean();
   if (!report) {
     throw new AppError('Referenced fraud report not found', 404, 'REPORT_NOT_FOUND');
   }
@@ -397,6 +410,8 @@ export const blacklistTarget = asyncHandler(async (req: Request, res: Response) 
       },
     });
 
+    clearAnalyticsCache();
+
     return res.status(201).json({ success: true, entry });
   }
 
@@ -446,22 +461,39 @@ export const blacklistTarget = asyncHandler(async (req: Request, res: Response) 
     },
   });
 
+  clearAnalyticsCache();
+
   return res.status(201).json({ success: true, entry });
 });
 
-export const listBlacklist = asyncHandler(async (_req: Request, res: Response) => {
+export const listBlacklist = asyncHandler(async (req: Request, res: Response) => {
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const entries = await BlacklistEntry.find()
     .populate('userId', 'name email role')
     .populate('companyId', 'name domain')
     .populate('fraudReportId', 'category status')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   res.json({ success: true, count: entries.length, entries });
 });
 
-export const getPublicSafeBlacklistRegistry = asyncHandler(async (_req: Request, res: Response) => {
+export const getPublicSafeBlacklistRegistry = asyncHandler(async (req: Request, res: Response) => {
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const entries = await BlacklistEntry.find({ status: 'active' })
     .select('targetName targetType reasonCategory decidedAt durationType status')
     .sort({ decidedAt: -1 })
+    .skip(skip)
+    .limit(limit)
     .lean();
 
   const registry = entries.map((e) => ({
@@ -519,6 +551,8 @@ export const liftBlacklist = asyncHandler(async (req: Request, res: Response) =>
     newValue: { status: 'lifted', liftReason: entry.liftReason },
   });
 
+  clearAnalyticsCache();
+
   res.json({ success: true, entry });
 });
 
@@ -527,17 +561,17 @@ export const submitAppeal = asyncHandler(async (req: Request, res: Response) => 
   const ip = extractClientIp(req);
 
   let entry = data.blacklistEntryId
-    ? await BlacklistEntry.findById(data.blacklistEntryId)
+    ? await BlacklistEntry.findById(data.blacklistEntryId).lean()
     : null;
 
-  const user = await User.findOne({ email: data.email.toLowerCase() });
+  const user = await User.findOne({ email: data.email.toLowerCase() }).lean();
   if (!entry && user?.blacklistEntryId) {
-    entry = await BlacklistEntry.findById(user.blacklistEntryId);
+    entry = await BlacklistEntry.findById(user.blacklistEntryId).lean();
   }
   if (!entry && user?.companyId) {
-    const company = await Company.findById(user.companyId);
+    const company = await Company.findById(user.companyId).lean();
     if (company?.blacklistEntryId) {
-      entry = await BlacklistEntry.findById(company.blacklistEntryId);
+      entry = await BlacklistEntry.findById(company.blacklistEntryId).lean();
     }
   }
 
@@ -582,15 +616,23 @@ export const submitAppeal = asyncHandler(async (req: Request, res: Response) => 
   res.status(201).json({ success: true, appeal });
 });
 
-export const listAppeals = asyncHandler(async (_req: Request, res: Response) => {
+export const listAppeals = asyncHandler(async (req: Request, res: Response) => {
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const appeals = await Appeal.find()
     .populate('blacklistEntryId')
-    .sort({ createdAt: -1 });
+    .sort({ createdAt: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   res.json({ success: true, count: appeals.length, appeals });
 });
 
 export const downloadAppealEvidence = asyncHandler(async (req: Request, res: Response) => {
-  const appeal = await Appeal.findById(req.params.id);
+  const appeal = await Appeal.findById(req.params.id).lean();
   if (!appeal) throw new AppError('Appeal not found', 404, 'APPEAL_NOT_FOUND');
 
   const idx = Number(req.params.fileIndex);
@@ -673,17 +715,26 @@ export const reviewAppeal = asyncHandler(async (req: Request, res: Response) => 
     newValue: { status: appeal.status, reviewNotes: appeal.reviewNotes },
   });
 
+  clearAnalyticsCache();
+
   res.json({ success: true, appeal });
 });
 
 export const listAuditLogs = asyncHandler(async (req: Request, res: Response) => {
-  const limit = Math.min(500, Math.max(1, Number(req.query.limit || 100)));
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_AUDIT_LIMIT,
+  });
   const filter: Record<string, unknown> = {};
   if (req.query.action) filter.action = String(req.query.action);
   if (req.query.targetId) filter.targetId = String(req.query.targetId);
   if (req.query.actorRole) filter.actorRole = String(req.query.actorRole);
 
-  const logs = await AuditLog.find(filter).sort({ sequence: -1 }).limit(limit);
+  const logs = await AuditLog.find(filter)
+    .sort({ sequence: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   res.json({ success: true, count: logs.length, logs });
 });
 
@@ -696,7 +747,12 @@ export const checkAuditIntegrity = asyncHandler(async (_req: Request, res: Respo
   });
 });
 
-export const getDecisionsLog = asyncHandler(async (_req: Request, res: Response) => {
+export const getDecisionsLog = asyncHandler(async (req: Request, res: Response) => {
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.MAX_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_LIMIT,
+  });
+
   const governanceActions = [
     'COMPANY_VERIFICATION_UPDATED',
     'HR_VERIFICATION_UPDATED',
@@ -708,7 +764,9 @@ export const getDecisionsLog = asyncHandler(async (_req: Request, res: Response)
   ];
   const decisions = await AuditLog.find({ action: { $in: governanceActions } })
     .sort({ sequence: -1 })
-    .limit(200);
+    .skip(skip)
+    .limit(limit)
+    .lean();
 
   res.json({
     success: true,
@@ -718,7 +776,16 @@ export const getDecisionsLog = asyncHandler(async (_req: Request, res: Response)
 });
 
 export const listLedgerBlocks = asyncHandler(async (req: Request, res: Response) => {
-  const blocks = await LedgerBlock.find().sort({ index: -1 }).lean();
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: PAGINATION_LIMITS.MAX_LIMIT,
+    maxLimit: PAGINATION_LIMITS.MAX_AUDIT_LIMIT,
+  });
+
+  const blocks = await LedgerBlock.find()
+    .sort({ index: -1 })
+    .skip(skip)
+    .limit(limit)
+    .lean();
   const isAdmin = req.user?.role === 'platform_admin';
 
   // Mask candidate email for non-admin public ledger explorer
@@ -776,8 +843,17 @@ export const checkLedgerIntegrity = asyncHandler(async (_req: Request, res: Resp
 });
 
 export const listNotifications = asyncHandler(async (req: Request, res: Response) => {
+  const { limit, skip } = parsePagination(req.query, {
+    defaultLimit: 50,
+    maxLimit: PAGINATION_LIMITS.DEFAULT_LIMIT,
+  });
+
   const [notifications, unreadCount] = await Promise.all([
-    Notification.find({ userId: req.user!._id }).sort({ createdAt: -1 }).limit(50),
+    Notification.find({ userId: req.user!._id })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
     Notification.countDocuments({ userId: req.user!._id, isRead: false }),
   ]);
   res.json({ success: true, count: notifications.length, unreadCount, notifications });

@@ -3,7 +3,6 @@ import {
   blacklistTarget,
   checkAuditIntegrity,
   checkLedgerIntegrity,
-  createAppealSchema,
   createBlacklistSchema,
   createFraudReport,
   downloadAppealEvidence,

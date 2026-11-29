@@ -49,7 +49,6 @@ const UserSchema = new Schema<IUser>(
       unique: true,
       lowercase: true,
       trim: true,
-      index: true,
     },
     passwordHash: { type: String, required: true, select: false },
     role: {
@@ -98,5 +97,9 @@ const UserSchema = new Schema<IUser>(
   },
   { timestamps: true }
 );
+
+UserSchema.index({ companyId: 1, role: 1 });
+UserSchema.index({ role: 1, hrVerificationStatus: 1, createdAt: -1 });
+UserSchema.index({ studentId: 1 });
 
 export const User = mongoose.model<IUser>('User', UserSchema);

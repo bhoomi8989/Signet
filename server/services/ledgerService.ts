@@ -49,6 +49,10 @@ function computeBlockHash(params: {
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
+/**
+ * Appends a verified offer's cryptographic signature and SHA-256 block hash to the
+ * public OfferTrust ledger. Idempotent per offerId and serialized through an internal queue.
+ */
 export function appendLedgerBlock(input: LedgerAppendInput): Promise<ILedgerBlock> {
   const task = ledgerQueue.then(async () => {
     const existing = await LedgerBlock.findOne({ offerId: input.offerId });
@@ -96,6 +100,10 @@ export function appendLedgerBlock(input: LedgerAppendInput): Promise<ILedgerBloc
   return task;
 }
 
+/**
+ * Audits every block in the OfferTrust ledger from Genesis (#0) to head, validating
+ * index continuity, prevHash chaining, and recomputed SHA-256 block hashes.
+ */
 export async function verifyLedgerChain(): Promise<{
   valid: boolean;
   totalBlocks: number;

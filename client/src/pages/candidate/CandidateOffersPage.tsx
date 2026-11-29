@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   ChevronLeft,
@@ -14,17 +14,149 @@ import { DashboardLayout } from '../../components/DashboardLayout.tsx';
 import { EmptyState } from '../../components/EmptyState.tsx';
 import { OfferCardSkeleton } from '../../components/Skeleton.tsx';
 import { OfferLifecycleLabel, VerificationStamp } from '../../components/StatusStamp.tsx';
+import { useDebounce } from '../../hooks/useDebounce.ts';
 import { api } from '../../services/api.ts';
 import { CandidateOfferStatus, OfferRecord, OfferStatus } from '../../types/index.ts';
-import { formatCurrency, formatDate } from '../../utils/format.ts';
+import { formatCurrency, formatDate, getErrorMessage } from '../../utils/format.ts';
 
 const PAGE_SIZE = 6;
+
+const CandidateOfferCard = memo(function CandidateOfferCard({
+  offer,
+  onLifecycleClick,
+}: {
+  offer: OfferRecord;
+  onLifecycleClick: (offer: OfferRecord, nextStatus: CandidateOfferStatus) => void;
+}) {
+  const canDecide = offer.status !== 'Rejected' && offer.status !== 'Expired';
+  return (
+    <div className="notary-card p-5 flex flex-col justify-between gap-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1 min-w-0">
+          <p className="font-stamp text-xs text-[#8E6C27] dark:text-[#D4AF63]">
+            {offer.offerId} · {offer.source === 'hr_issued' ? 'Issued by Company' : 'Self-Uploaded'}
+          </p>
+          <h3 className="font-display text-lg font-bold truncate">
+            {offer.companyName}
+          </h3>
+          <p className="text-sm text-[#4B5568] dark:text-[#C7B99E]">
+            {offer.role} · {offer.location || offer.employmentType}
+          </p>
+        </div>
+        <VerificationStamp status={offer.status} />
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-[#B8913F]/25 text-xs">
+        <div>
+          <span className="text-[#4B5568] dark:text-[#C7B99E] block">Total CTC</span>
+          <span className="font-semibold tabular-nums">
+            {formatCurrency(offer.ctc, offer.currency)}
+          </span>
+        </div>
+        <div>
+          <span className="text-[#4B5568] dark:text-[#C7B99E] block">Fixed</span>
+          <span className="font-semibold tabular-nums">
+            {formatCurrency(offer.fixedPay, offer.currency)}
+          </span>
+        </div>
+        <div>
+          <span className="text-[#4B5568] dark:text-[#C7B99E] block">Variable</span>
+          <span className="font-semibold tabular-nums">
+            {formatCurrency(offer.variablePay, offer.currency)}
+          </span>
+        </div>
+        <div>
+          <span className="text-[#4B5568] dark:text-[#C7B99E] block">Decision</span>
+          <OfferLifecycleLabel status={offer.candidateStatus} />
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canDecide && offer.candidateStatus === 'Offered' && (
+            <>
+              <button
+                type="button"
+                onClick={() => onLifecycleClick(offer, 'Accepted')}
+                className="px-3 py-1.5 rounded bg-[#4F6F52] hover:bg-[#3F5A42] text-[#F5EFE0] text-xs font-medium cursor-pointer"
+              >
+                Accept
+              </button>
+              <button
+                type="button"
+                onClick={() => onLifecycleClick(offer, 'Declined')}
+                className="px-3 py-1.5 rounded border border-[#7A1F2B]/50 text-[#7A1F2B] dark:text-[#E26D7B] hover:bg-[#7A1F2B]/10 text-xs font-medium cursor-pointer"
+              >
+                Decline
+              </button>
+            </>
+          )}
+          {canDecide && offer.candidateStatus === 'Accepted' && (
+            <button
+              type="button"
+              onClick={() => onLifecycleClick(offer, 'Joined')}
+              className="px-3 py-1.5 rounded bg-[#1B2A41] dark:bg-[#D4AF63] dark:text-[#15100C] text-[#F5EFE0] text-xs font-medium cursor-pointer"
+            >
+              Mark Joined
+            </button>
+          )}
+        </div>
+
+        <Link
+          to={`/candidate/offers/${encodeURIComponent(offer.offerId)}`}
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[#7A1F2B] dark:text-[#D4AF63] hover:underline"
+        >
+          Inspect & Consent
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </div>
+    </div>
+  );
+});
+
+const CandidateOfferTableRow = memo(function CandidateOfferTableRow({ offer }: { offer: OfferRecord }) {
+  return (
+    <tr className="hover:bg-[#ECE3CE]/35 dark:hover:bg-[#292019]/40">
+      <td className="py-3 px-4 font-stamp text-xs whitespace-nowrap">
+        {offer.offerId}
+      </td>
+      <td className="py-3 px-4">
+        <p className="font-semibold">{offer.companyName}</p>
+        <p className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
+          {offer.role} · Join {formatDate(offer.joiningDate)}
+        </p>
+      </td>
+      <td className="py-3 px-4 font-semibold tabular-nums whitespace-nowrap">
+        {formatCurrency(offer.ctc, offer.currency)}
+      </td>
+      <td className="py-3 px-4 text-xs tabular-nums whitespace-nowrap text-[#4B5568] dark:text-[#C7B99E]">
+        {formatCurrency(offer.fixedPay, offer.currency)} /{' '}
+        {formatCurrency(offer.variablePay, offer.currency)}
+      </td>
+      <td className="py-3 px-4">
+        <VerificationStamp status={offer.status} />
+      </td>
+      <td className="py-3 px-4">
+        <OfferLifecycleLabel status={offer.candidateStatus} />
+      </td>
+      <td className="py-3 px-4 text-right">
+        <Link
+          to={`/candidate/offers/${encodeURIComponent(offer.offerId)}`}
+          className="text-xs font-semibold text-[#7A1F2B] dark:text-[#D4AF63] hover:underline"
+        >
+          Open
+        </Link>
+      </td>
+    </tr>
+  );
+});
 
 export function CandidateOffersPage() {
   const [offers, setOffers] = useState<OfferRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [sourceTab, setSourceTab] = useState<'all' | 'hr_issued' | 'candidate_uploaded'>('all');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounce(search, 300);
   const [statusFilter, setStatusFilter] = useState<'all' | OfferStatus>('all');
   const [lifecycleFilter, setLifecycleFilter] = useState<'all' | CandidateOfferStatus>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'ctc_desc' | 'risk_asc'>('newest');
@@ -42,8 +174,8 @@ export function CandidateOffersPage() {
     try {
       const res = await api.getMyOffers();
       setOffers(res.offers || []);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to load offers');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Failed to load offers'));
     } finally {
       setLoading(false);
     }
@@ -53,8 +185,18 @@ export function CandidateOffersPage() {
     loadOffers();
   }, [loadOffers]);
 
+  const sourceCounts = useMemo(() => {
+    let issued = 0;
+    let uploaded = 0;
+    for (const o of offers) {
+      if (o.source === 'hr_issued') issued += 1;
+      else if (o.source === 'candidate_uploaded') uploaded += 1;
+    }
+    return { total: offers.length, issued, uploaded };
+  }, [offers]);
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = debouncedSearch.trim().toLowerCase();
     const list = offers.filter((o) => {
       if (sourceTab !== 'all' && o.source !== sourceTab) return false;
       if (statusFilter !== 'all' && o.status !== statusFilter) return false;
@@ -72,37 +214,40 @@ export function CandidateOffersPage() {
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
     return list;
-  }, [offers, sourceTab, statusFilter, lifecycleFilter, search, sortBy]);
+  }, [offers, sourceTab, statusFilter, lifecycleFilter, debouncedSearch, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
-  const paginated = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const paginated = useMemo(
+    () => filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filtered, safePage]
+  );
 
   useEffect(() => {
     setPage(1);
-  }, [sourceTab, search, statusFilter, lifecycleFilter, sortBy]);
+  }, [sourceTab, debouncedSearch, statusFilter, lifecycleFilter, sortBy]);
 
-  const executeStatusUpdate = async (offer: OfferRecord, nextStatus: CandidateOfferStatus) => {
+  const executeStatusUpdate = useCallback(async (offer: OfferRecord, nextStatus: CandidateOfferStatus) => {
     setActionLoading(true);
     try {
       const res = await api.updateCandidateOfferStatus(offer.offerId, nextStatus);
       setOffers((prev) => prev.map((o) => (o._id === offer._id ? res.offer : o)));
       toast.success(`Offer ${offer.offerId} marked as ${nextStatus}`);
       setPendingAction(null);
-    } catch (err: any) {
-      toast.error(err?.message || 'Could not update offer status');
+    } catch (err: unknown) {
+      toast.error(getErrorMessage(err, 'Could not update offer status'));
     } finally {
       setActionLoading(false);
     }
-  };
+  }, []);
 
-  const handleLifecycleClick = (offer: OfferRecord, nextStatus: CandidateOfferStatus) => {
+  const handleLifecycleClick = useCallback((offer: OfferRecord, nextStatus: CandidateOfferStatus) => {
     if (nextStatus === 'Declined' || nextStatus === 'Withdrawn') {
       setPendingAction({ offer, nextStatus });
     } else {
       executeStatusUpdate(offer, nextStatus);
     }
-  };
+  }, [executeStatusUpdate]);
 
   return (
     <DashboardLayout
@@ -113,21 +258,23 @@ export function CandidateOffersPage() {
         {/* Source Tabs & View Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded border border-[#B8913F]/45 bg-[#FBF7EC] dark:bg-[#1E1712] p-1 gap-1">
-            {[
-              { id: 'all', label: `All (${offers.length})` },
-              {
-                id: 'hr_issued',
-                label: `Issued to Me (${offers.filter((o) => o.source === 'hr_issued').length})`,
-              },
-              {
-                id: 'candidate_uploaded',
-                label: `Uploaded (${offers.filter((o) => o.source === 'candidate_uploaded').length})`,
-              },
-            ].map((tab) => (
+            {(
+              [
+                { id: 'all', label: `All (${sourceCounts.total})` },
+                {
+                  id: 'hr_issued',
+                  label: `Issued to Me (${sourceCounts.issued})`,
+                },
+                {
+                  id: 'candidate_uploaded',
+                  label: `Uploaded (${sourceCounts.uploaded})`,
+                },
+              ] as const
+            ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setSourceTab(tab.id as any)}
+                onClick={() => setSourceTab(tab.id)}
                 className={`px-3 py-1.5 rounded text-xs font-medium transition-colors cursor-pointer ${
                   sourceTab === tab.id
                     ? 'bg-[#7A1F2B] text-[#F5EFE0]'
@@ -189,7 +336,7 @@ export function CandidateOffersPage() {
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | OfferStatus)}
             aria-label="Filter by verification status"
             className="px-3 py-2 rounded border border-[#B8913F]/45 bg-[#F5EFE0] dark:bg-[#15100C] text-sm"
           >
@@ -202,7 +349,7 @@ export function CandidateOffersPage() {
 
           <select
             value={lifecycleFilter}
-            onChange={(e) => setLifecycleFilter(e.target.value as any)}
+            onChange={(e) => setLifecycleFilter(e.target.value as 'all' | CandidateOfferStatus)}
             aria-label="Filter by offer lifecycle status"
             className="px-3 py-2 rounded border border-[#B8913F]/45 bg-[#F5EFE0] dark:bg-[#15100C] text-sm"
           >
@@ -216,7 +363,7 @@ export function CandidateOffersPage() {
 
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
+            onChange={(e) => setSortBy(e.target.value as 'newest' | 'ctc_desc' | 'risk_asc')}
             aria-label="Sort offers"
             className="px-3 py-2 rounded border border-[#B8913F]/45 bg-[#F5EFE0] dark:bg-[#15100C] text-sm"
           >
@@ -246,92 +393,13 @@ export function CandidateOffersPage() {
           />
         ) : viewMode === 'cards' ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {paginated.map((offer) => {
-              const canDecide = offer.status !== 'Rejected' && offer.status !== 'Expired';
-              return (
-                <div key={offer._id} className="notary-card p-5 flex flex-col justify-between gap-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-1 min-w-0">
-                      <p className="font-stamp text-xs text-[#8E6C27] dark:text-[#D4AF63]">
-                        {offer.offerId} · {offer.source === 'hr_issued' ? 'Issued by Company' : 'Self-Uploaded'}
-                      </p>
-                      <h3 className="font-display text-lg font-bold truncate">
-                        {offer.companyName}
-                      </h3>
-                      <p className="text-sm text-[#4B5568] dark:text-[#C7B99E]">
-                        {offer.role} · {offer.location || offer.employmentType}
-                      </p>
-                    </div>
-                    <VerificationStamp status={offer.status} />
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 py-3 border-y border-[#B8913F]/25 text-xs">
-                    <div>
-                      <span className="text-[#4B5568] dark:text-[#C7B99E] block">Total CTC</span>
-                      <span className="font-semibold tabular-nums">
-                        {formatCurrency(offer.ctc, offer.currency)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[#4B5568] dark:text-[#C7B99E] block">Fixed</span>
-                      <span className="font-semibold tabular-nums">
-                        {formatCurrency(offer.fixedPay, offer.currency)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[#4B5568] dark:text-[#C7B99E] block">Variable</span>
-                      <span className="font-semibold tabular-nums">
-                        {formatCurrency(offer.variablePay, offer.currency)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[#4B5568] dark:text-[#C7B99E] block">Decision</span>
-                      <OfferLifecycleLabel status={offer.candidateStatus} />
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canDecide && offer.candidateStatus === 'Offered' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleLifecycleClick(offer, 'Accepted')}
-                            className="px-3 py-1.5 rounded bg-[#4F6F52] hover:bg-[#3F5A42] text-[#F5EFE0] text-xs font-medium cursor-pointer"
-                          >
-                            Accept
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleLifecycleClick(offer, 'Declined')}
-                            className="px-3 py-1.5 rounded border border-[#7A1F2B]/50 text-[#7A1F2B] dark:text-[#E26D7B] hover:bg-[#7A1F2B]/10 text-xs font-medium cursor-pointer"
-                          >
-                            Decline
-                          </button>
-                        </>
-                      )}
-                      {canDecide && offer.candidateStatus === 'Accepted' && (
-                        <button
-                          type="button"
-                          onClick={() => handleLifecycleClick(offer, 'Joined')}
-                          className="px-3 py-1.5 rounded bg-[#1B2A41] dark:bg-[#D4AF63] dark:text-[#15100C] text-[#F5EFE0] text-xs font-medium cursor-pointer"
-                        >
-                          Mark Joined
-                        </button>
-                      )}
-                    </div>
-
-                    <Link
-                      to={`/candidate/offers/${encodeURIComponent(offer.offerId)}`}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#7A1F2B] dark:text-[#D4AF63] hover:underline"
-                    >
-                      Inspect & Consent
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              );
-            })}
+            {paginated.map((offer) => (
+              <CandidateOfferCard
+                key={offer._id}
+                offer={offer}
+                onLifecycleClick={handleLifecycleClick}
+              />
+            ))}
           </div>
         ) : (
           <div className="notary-card overflow-x-auto">
@@ -349,38 +417,7 @@ export function CandidateOffersPage() {
               </thead>
               <tbody className="divide-y divide-[#B8913F]/20">
                 {paginated.map((offer) => (
-                  <tr key={offer._id} className="hover:bg-[#ECE3CE]/35 dark:hover:bg-[#292019]/40">
-                    <td className="py-3 px-4 font-stamp text-xs whitespace-nowrap">
-                      {offer.offerId}
-                    </td>
-                    <td className="py-3 px-4">
-                      <p className="font-semibold">{offer.companyName}</p>
-                      <p className="text-xs text-[#4B5568] dark:text-[#C7B99E]">
-                        {offer.role} · Join {formatDate(offer.joiningDate)}
-                      </p>
-                    </td>
-                    <td className="py-3 px-4 font-semibold tabular-nums whitespace-nowrap">
-                      {formatCurrency(offer.ctc, offer.currency)}
-                    </td>
-                    <td className="py-3 px-4 text-xs tabular-nums whitespace-nowrap text-[#4B5568] dark:text-[#C7B99E]">
-                      {formatCurrency(offer.fixedPay, offer.currency)} /{' '}
-                      {formatCurrency(offer.variablePay, offer.currency)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <VerificationStamp status={offer.status} />
-                    </td>
-                    <td className="py-3 px-4">
-                      <OfferLifecycleLabel status={offer.candidateStatus} />
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <Link
-                        to={`/candidate/offers/${encodeURIComponent(offer.offerId)}`}
-                        className="text-xs font-semibold text-[#7A1F2B] dark:text-[#D4AF63] hover:underline"
-                      >
-                        Open
-                      </Link>
-                    </td>
-                  </tr>
+                  <CandidateOfferTableRow key={offer._id} offer={offer} />
                 ))}
               </tbody>
             </table>

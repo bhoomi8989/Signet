@@ -12,12 +12,10 @@ export interface AuthTokenPayload {
   email: string;
 }
 
-declare global {
-  namespace Express {
-    interface Request {
-      user?: IUser;
-      clientIp?: string;
-    }
+declare module 'express-serve-static-core' {
+  interface Request {
+    user?: IUser;
+    clientIp?: string;
   }
 }
 
