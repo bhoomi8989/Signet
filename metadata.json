@@ -1,0 +1,8 @@
+{
+  "name": "Signet",
+  "description": "Sealed. Verified. Trusted. OfferTrust: A Transparent and Verified Recruitment Offer Portal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

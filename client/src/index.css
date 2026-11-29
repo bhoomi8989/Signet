@@ -1,0 +1,89 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-parchment: #F5EFE0;
+    --bg-parchment-elevated: #FBF7EC;
+    --bg-parchment-muted: #ECE3CE;
+    --ink-navy: #1B2A41;
+    --ink-muted: #4B5568;
+    --wax-burgundy: #7A1F2B;
+    --antique-gold: #B8913F;
+    --sage-verified: #4F6F52;
+  }
+
+  .dark {
+    --bg-parchment: #15100C;
+    --bg-parchment-elevated: #1E1712;
+    --bg-parchment-muted: #292019;
+    --ink-navy: #F5EFE0;
+    --ink-muted: #C7B99E;
+    --wax-burgundy: #A83342;
+    --antique-gold: #D4AF63;
+    --sage-verified: #6A946E;
+  }
+
+  html {
+    font-family: 'Lora', Georgia, serif;
+    background-color: var(--bg-parchment);
+    color: var(--ink-navy);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+
+  .font-stamp {
+    font-family: 'Special Elite', 'Courier New', monospace;
+  }
+
+  .font-body {
+    font-family: 'Lora', Georgia, serif;
+  }
+}
+
+/* Subtle paper grain overlay */
+.parchment-surface {
+  background-color: var(--bg-parchment);
+  background-image:
+    radial-gradient(rgba(184, 145, 63, 0.06) 1px, transparent 0),
+    radial-gradient(rgba(27, 42, 65, 0.03) 1px, transparent 0);
+  background-size: 28px 28px, 19px 19px;
+  background-position: 0 0, 9px 9px;
+}
+
+.dark .parchment-surface {
+  background-image:
+    radial-gradient(rgba(212, 175, 99, 0.05) 1px, transparent 0),
+    radial-gradient(rgba(255, 224, 160, 0.025) 1px, transparent 0);
+}
+
+/* Double-line antique gold notary frame */
+.notary-card {
+  background-color: var(--bg-parchment-elevated);
+  border: 1px solid rgba(184, 145, 63, 0.45);
+  box-shadow:
+    inset 0 0 0 3px var(--bg-parchment-elevated),
+    inset 0 0 0 4px rgba(184, 145, 63, 0.25),
+    0 8px 24px -12px rgba(27, 42, 65, 0.14);
+}
+
+.dark .notary-card {
+  border-color: rgba(212, 175, 99, 0.35);
+  box-shadow:
+    inset 0 0 0 3px var(--bg-parchment-elevated),
+    inset 0 0 0 4px rgba(212, 175, 99, 0.18),
+    0 12px 30px -12px rgba(0, 0, 0, 0.6);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus ring accessibility */
+*:focus-visible {
+  outline: 2px solid var(--antique-gold);
+  outline-offset: 2px;
+}
