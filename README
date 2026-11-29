@@ -1,0 +1,28 @@
+# Signet - Sealed. Verified. Trusted.
+
+Signet is a transparent recruitment offer portal built for the PromptWars 2026 problem statement **OfferTrust**. Candidates, HR professionals and companies can upload, verify and track offers, while fake or duplicate offer letters are detected automatically.
+
+## Key Features
+- Role-based portals: Candidate, HR, Company Admin, Platform Admin
+- Offer letter upload with OCR extraction and fraud risk scoring
+- Duplicate offer detection (file hash, candidate + company + role, fuzzy match)
+- Unique Offer IDs, QR codes and digital signatures on issued offers
+- Consent-based sharing of verified compensation with HR
+- Public "Verify an Offer" page (no salary or personal data exposed)
+- Hash-chained audit trail and ledger for tamper evidence
+- Transparency dashboard with anonymized compensation analytics
+- Fraud reporting, admin investigation, blacklist and appeals
+- Gemini-powered AI assistant
+
+## Demo Logins
+Password for all: `Demo@123`
+- Candidate: candidate@demo.com
+- HR: hr@demo.com
+- Company Admin: company@demo.com
+- Platform Admin: admin@demo.com
+
+## Tech Stack
+React, Vite, Tailwind CSS, Node.js, Express, MongoDB, Gemini API
+
+## Live Demo
+<paste your live link here>
